@@ -314,7 +314,7 @@ jobs:
 
       - name: Security audit
         run: |
-          pip install --upgrade pip wheel
+          pip install --upgrade pip setuptools wheel
           pip-audit --skip-editable
 
       - name: License check
@@ -342,7 +342,10 @@ jobs:
           DATABASE_URL: postgres://postgres:postgres@postgres:5432/heeranjid
 
       - name: Install Playwright browsers
-        run: playwright install chromium --with-deps
+        run: |
+          # The Node runtime of Playwright needs it, and the image has none.
+          apt-get install -y --no-install-recommends libatomic1
+          playwright install chromium --with-deps
 
       - name: Run Playwright admin E2E tests
         run: |
