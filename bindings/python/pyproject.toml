@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "heeranjid"
-version = "0.5.0"
+version = "0.6.0"
 description = "Python Snowflake-style distributed ID generator: 64-bit sortable bigint IDs and UUIDv8-compatible 128-bit IDs for Postgres and MSSQL, with Django and cross-language ORM support."
 readme = "README.md"
 requires-python = ">=3.10"

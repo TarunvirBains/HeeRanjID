@@ -193,6 +193,29 @@ or
 
 ## Release Notes
 
+### v0.6.0
+
+**Read [Misdated RanjIds before 0.6.0](./docs/migrations/misdated-ranjids.md)
+before you upgrade an existing PostgreSQL database.**
+
+- Fixed: the PostgreSQL generators could issue a RanjId with a wrong timestamp
+  shortly before the timestamp reached a multiple of 2^41 or 2^29 ticks. The
+  division rounded, and the ID was then dated up to 25 days (in microseconds) too
+  late, or, rarely, too early. Databases with a `ranj_epoch_offset` or a precision
+  finer than microseconds are affected. Microsecond precision without an offset,
+  HeerIds and IDs built with `RanjId::new` are not.
+- Added: `sql/postgres/upgrades/fix_misdated_ranjids.sql` corrects such IDs. This
+  matters because the corrected generators could otherwise issue some of them a
+  second time.
+- Breaking: everything that installs these generators now asks you to confirm that
+  you checked the earlier RanjIds, in Rust, Python, TypeScript and .NET. The Django
+  migration asks only if the database has issued RanjIds. The guide lists the old
+  and the new calls. For a new database, pass the value and go on.
+- Changed: `ranj_id_decode` in the C API, and `RanjId.TimestampMicros` in .NET,
+  return the largest 64-bit value for a timestamp that does not fit. They cut off
+  the upper bits before.
+- Fixed: `RanjId.Timestamp` in .NET is exact to the microsecond.
+
 ### v0.5.0
 
 - Crate metadata refresh for crates.io: clearer description naming Postgres + MSSQL,
