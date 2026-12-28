@@ -61,6 +61,10 @@ public readonly struct RanjId : IEquatable<RanjId>, IComparable<RanjId>, ICompar
 
     private RanjIdBytes ToNative() => RanjIdBytes.FromArray(_bytes);
 
+    /// <summary>
+    /// Microseconds since the epoch, or <see cref="ulong.MaxValue"/> if there are
+    /// more than fit, which needs an epoch hundreds of thousands of years ago.
+    /// </summary>
     public ulong TimestampMicros
     {
         get
@@ -91,12 +95,14 @@ public readonly struct RanjId : IEquatable<RanjId>, IComparable<RanjId>, ICompar
         }
     }
 
+    /// <summary>The point in time, exact to the microsecond.</summary>
+    /// <exception cref="OverflowException">The timestamp does not fit a 64-bit tick count.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The timestamp is after the year 9999.</exception>
     public DateTimeOffset Timestamp
     {
         get
         {
-            double ms = TimestampMicros / 1000.0;
-            return Epoch.AddMilliseconds(ms);
+            return Epoch.AddTicks(checked((long)TimestampMicros * TimeSpan.TicksPerMicrosecond));
         }
     }
 

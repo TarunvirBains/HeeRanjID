@@ -68,6 +68,9 @@ int heer_id_from_string(const char *s, HeerIdT *out);
  * Decode a RanjId into its component parts.
  * Returns 0 on success, -1 on error.
  *
+ * A RanjId can hold a timestamp of more than 64 bits, for example with an epoch
+ * billions of years ago. `timestamp_us` is `UINT64_MAX` then.
+ *
  * # Safety
  *
  * `id` must point to a valid `RanjIdT`. Output pointers must be valid or null.
