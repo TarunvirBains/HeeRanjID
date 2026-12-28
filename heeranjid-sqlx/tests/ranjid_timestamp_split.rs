@@ -1,13 +1,16 @@
 //! The PostgreSQL generators split the 89-bit RanjId timestamp into three
 //! parts, at multiples of 2^41 and 2^29 ticks. These tests check the split just
-//! before such a multiple, where a rounded quotient gives a wrong timestamp.
+//! before such a multiple, where a rounded quotient gives a wrong timestamp, and
+//! the script that corrects IDs with such a timestamp.
 //!
 //! The generators read a fixed clock here (the setting `test.now`), so every
 //! tick can be chosen.
 
 use heeranjid::{RanjId, RanjPrecision};
-use sqlx::{Connection, Executor, PgConnection};
+use sqlx::{Connection, Executor, PgConnection, Row};
 use uuid::Uuid;
+
+const FIX_SQL: &str = include_str!("../../sql/postgres/upgrades/fix_misdated_ranjids.sql");
 
 /// The clock of the generators: 2026-01-01, one day after the epoch.
 const NOW_US: i64 = 1_767_225_600_000_000;
@@ -138,6 +141,34 @@ impl Db {
         RanjId::from_uuid(id).unwrap()
     }
 
+    async fn ids(&mut self, query: &str) -> Vec<Uuid> {
+        sqlx::query_scalar(query)
+            .fetch_all(&mut self.conn)
+            .await
+            .unwrap()
+    }
+
+    async fn insert(&mut self, sql: &'static str, ids: &[Uuid]) {
+        let mut query = sqlx::query(sql);
+        for id in ids {
+            query = query.bind(*id);
+        }
+        query.execute(&mut self.conn).await.unwrap();
+    }
+
+    /// Runs the correction and returns the changed IDs as (old, new).
+    async fn fix(&mut self, columns: &str) -> Result<Vec<(Uuid, Uuid)>, sqlx::Error> {
+        self.run(FIX_SQL).await;
+        self.run(&format!(
+            "TRUNCATE pg_temp.ranjid_columns; INSERT INTO ranjid_columns VALUES {columns}"
+        ))
+        .await;
+        let rows = sqlx::query("SELECT old_id, new_id FROM pg_temp.fix_misdated_ranjids()")
+            .fetch_all(&mut self.conn)
+            .await?;
+        Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+    }
+
     async fn drop(mut self) {
         let schema = self.schema.clone();
         self.run(&format!("DROP SCHEMA {schema} CASCADE")).await;
@@ -234,7 +265,7 @@ fn femtosecond_clock_before_a_boundary() -> i64 {
     i64::from(inverse.wrapping_neg()) + 100 * (1 << 32) - DAY_US
 }
 
-/// The old generators misdate, and exact ones
+/// Shows what the correction is for: the old generators misdate, and exact ones
 /// repeat those IDs when the clock gets there.
 #[tokio::test]
 async fn a_rounded_quotient_misdates_ids_that_an_exact_split_issues_again() {
@@ -253,5 +284,215 @@ async fn a_rounded_quotient_misdates_ids_that_an_exact_split_issues_again() {
     db.fix_clock().await;
     db.set_clock((1 << 41) - 5_000).await;
     assert_eq!(db.generate(1).await, wrong);
+    db.drop().await;
+}
+
+/// Issues one ID of node 1 for each clock position with the old generators.
+/// Returns the IDs as issued and as they were meant.
+async fn issue(db: &mut Db, boundary: u128, clocks: &[i64]) -> Vec<(Uuid, Uuid)> {
+    let mut ids = Vec::new();
+    for us in clocks {
+        db.set_clock(*us).await;
+        let issued = db.generate(1).await;
+        let meant = RanjId::new(
+            boundary.checked_add_signed((*us).into()).unwrap(),
+            RanjPrecision::Microseconds,
+            1,
+            0,
+        )
+        .unwrap();
+        ids.push((issued.as_uuid(), meant.as_uuid()));
+    }
+    ids
+}
+
+#[tokio::test]
+async fn the_correction_restores_the_intended_ids_and_their_references() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    let install = heeranjid_sqlx::INSTALL_SQL;
+    db.install(&with_rounded_quotient(install)).await;
+    db.run(heeranjid::postgres_schema::DESC_FLIP_SQL).await;
+    db.run(
+        "CREATE TABLE events (id uuid PRIMARY KEY, meant uuid NOT NULL, id_desc uuid UNIQUE); \
+         CREATE TABLE comments (event_id uuid NOT NULL REFERENCES events, meant uuid NOT NULL); \
+         CREATE TABLE likes (event_id uuid REFERENCES events ON UPDATE CASCADE \
+             DEFERRABLE INITIALLY IMMEDIATE, meant uuid)",
+    )
+    .await;
+
+    // The second boundary is 2^41 ticks after the first, so the right ID of its
+    // -5000 is the wrong ID that the first -5000 got. The third is where the
+    // lower quotient alone is wrong.
+    const NEXT: i64 = 1 << 41;
+    const MIDDLE: i64 = 1 << 29;
+    let clocks = [
+        -5_000,
+        -10_996,
+        -2,
+        0,
+        MIDDLE - 1,
+        MIDDLE - 3,
+        NEXT - 5_000,
+        // Its right ID is the wrong ID of NEXT - 5000.
+        2 * NEXT - 5_000,
+        7,
+    ];
+    db.set_offset(BIG_BANG).await;
+    let ids = issue(&mut db, BIG_BANG, &clocks).await;
+    let wrong = ids.iter().filter(|(issued, meant)| issued != meant).count();
+    assert_eq!(wrong, 5);
+    assert_eq!(ids[6].1, ids[0].0, "the IDs of this test must meet");
+    for (issued, meant) in &ids {
+        for sql in [
+            "INSERT INTO events VALUES ($1, $2, ranjid_to_desc($1))",
+            "INSERT INTO comments VALUES ($1, $2), ($1, $2)",
+            "INSERT INTO likes VALUES ($1, $2), (NULL, NULL)",
+        ] {
+            db.insert(sql, &[*issued, *meant]).await;
+        }
+    }
+
+    db.run("BEGIN").await;
+    let changed = db
+        .fix(
+            "('events', 'id', false), ('events', 'id_desc', true), \
+              ('comments', 'event_id', false), ('likes', 'event_id', false)",
+        )
+        .await
+        .unwrap();
+    db.run(heeranjid_sqlx::GENERATE_RANJID_SQL).await;
+    db.run("COMMIT").await;
+
+    let mut expected: Vec<_> = ids.iter().filter(|(a, b)| a != b).copied().collect();
+    expected.sort();
+    assert_eq!(changed, expected);
+    let left = db
+        .ids(
+            "SELECT meant FROM events WHERE id <> meant OR id_desc <> ranjid_to_desc(meant) \
+             UNION ALL SELECT meant FROM comments WHERE event_id <> meant \
+             UNION ALL SELECT meant FROM likes WHERE event_id IS DISTINCT FROM meant",
+        )
+        .await;
+    assert!(left.is_empty(), "{left:?}");
+
+    // The foreign keys are as before.
+    let deferrable: Vec<(String, bool, bool)> = sqlx::query_as(
+        "SELECT conrelid::regclass::text, condeferrable, condeferred FROM pg_constraint \
+         WHERE contype = 'f' AND conrelid IN ('comments'::regclass, 'likes'::regclass) ORDER BY 1",
+    )
+    .fetch_all(&mut db.conn)
+    .await
+    .unwrap();
+    assert_eq!(
+        deferrable,
+        [
+            ("comments".to_owned(), false, false),
+            ("likes".to_owned(), true, false)
+        ]
+    );
+
+    // The clock reaches the timestamps of the wrong IDs, and nothing collides.
+    db.fix_clock().await;
+    db.set_clock(3 * NEXT - 5_000).await;
+    let again = db.generate(1).await.as_uuid();
+    assert!(ids.iter().any(|(issued, _)| *issued == again));
+    db.insert("INSERT INTO events (id, meant) VALUES ($1, $1)", &[again])
+        .await;
+
+    // A second run finds nothing that it is sure about.
+    let all = "('events', 'id', false), ('events', 'id_desc', true), \
+               ('comments', 'event_id', false), ('likes', 'event_id', false)";
+    assert_eq!(db.fix(all).await.unwrap(), []);
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn an_id_dated_too_early_is_corrected_too() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    let install = heeranjid_sqlx::INSTALL_SQL;
+    db.install(&with_rounded_quotient(install)).await;
+    let boundary = 90_000 << 41;
+    db.set_offset(boundary).await;
+    let ids = issue(&mut db, boundary, &[-2, -1]).await;
+    let early = RanjId::from_uuid(ids[0].0).unwrap().timestamp();
+    assert_eq!(early, boundary - 2 + (1 << 29) - (1 << 41));
+    db.run("CREATE TABLE events (id uuid PRIMARY KEY)").await;
+    for (issued, _) in &ids {
+        db.insert("INSERT INTO events VALUES ($1)", &[*issued])
+            .await;
+    }
+    let mut expected = ids.clone();
+    expected.sort();
+    assert_eq!(db.fix("('events', 'id')").await.unwrap(), expected);
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn the_correction_after_the_upgrade_keeps_ids_of_the_new_generators() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    let install = heeranjid_sqlx::INSTALL_SQL;
+    db.install(&with_rounded_quotient(install)).await;
+    db.set_offset(BIG_BANG).await;
+    db.run("CREATE TABLE events (id uuid PRIMARY KEY)").await;
+    let (wrong, meant) = issue(&mut db, BIG_BANG, &[-5_000]).await[0];
+
+    db.run(heeranjid_sqlx::GENERATE_RANJID_SQL).await;
+    db.fix_clock().await;
+    // Right, although an old generator would have moved it.
+    db.set_clock((1 << 29) - 1).await;
+    let right = db.generate(1).await.as_uuid();
+    db.insert("INSERT INTO events VALUES ($1), ($2)", &[wrong, right])
+        .await;
+
+    assert_eq!(db.fix("('events', 'id')").await.unwrap(), [(wrong, meant)]);
+    let mut kept = db.ids("SELECT id FROM events ORDER BY id").await;
+    kept.sort();
+    let mut expected = vec![meant, right];
+    expected.sort();
+    assert_eq!(kept, expected);
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn the_correction_refuses_an_incomplete_or_unsafe_list() {
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    db.install(heeranjid_sqlx::INSTALL_SQL).await;
+    db.run(
+        "CREATE TABLE events (id uuid PRIMARY KEY); \
+         CREATE TABLE comments (event_id uuid REFERENCES events ON UPDATE SET NULL)",
+    )
+    .await;
+    for (columns, message) in [
+        (
+            "('events', 'id')",
+            "comments.event_id references events.id and must be listed",
+        ),
+        (
+            "('comments', 'event_id')",
+            "events.id is referenced by comments.event_id and must be listed",
+        ),
+        (
+            "('events', 'id'), ('comments', 'event_id')",
+            "has an ON UPDATE action that cannot follow a changed ID",
+        ),
+    ] {
+        let error = db.fix(columns).await.unwrap_err().to_string();
+        assert!(error.contains(message), "{error}");
+    }
+    db.run("TRUNCATE pg_temp.ranjid_columns").await;
+    let error = sqlx::raw_sql("SELECT * FROM pg_temp.fix_misdated_ranjids()")
+        .execute(&mut db.conn)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("list the columns to check"), "{error}");
     db.drop().await;
 }
