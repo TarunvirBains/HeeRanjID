@@ -454,3 +454,48 @@ class TestConcurrencyMssql:
         assert not errors, f"Threads raised errors: {errors}"
         assert len(results) == 200
         assert len(set(results)) == 200, "Duplicate RanjId detected under concurrency"
+
+
+# ── RanjId: timestamp split ──
+
+
+@pytest.mark.parametrize("script", ["GENERATE_RANJID", "CONFIGURE"])
+def test_ranjid_timestamp_is_split_exactly(cursor, script):
+    """A quotient just below an integer must not become that integer.
+
+    Runs the assignments of the procedures with ticks shortly before multiples of
+    2^41 and 2^29, up to the largest timestamp.
+    """
+    from heeranjid.sql import mssql
+
+    lines = [
+        line.strip()
+        for line in getattr(mssql, script).splitlines()
+        if line.strip().startswith(("SET @ts_high =", "SET @ts_mid ", "SET @ts_low "))
+    ]
+    assert len(lines) == 3, lines
+    batch = """
+        SET NOCOUNT ON;
+        DECLARE @current_tick NUMERIC(38,0) = CAST(? AS NUMERIC(38,0));
+        DECLARE @two NUMERIC(38,0) = 2;
+        DECLARE @pow2_41 NUMERIC(38,0) = POWER(@two, 41);
+        DECLARE @pow2_48 NUMERIC(38,0) = POWER(@two, 48);
+        DECLARE @pow2_29 NUMERIC(38,0) = POWER(@two, 29);
+        DECLARE @pow2_12 NUMERIC(38,0) = POWER(@two, 12);
+        DECLARE @ts_high BIGINT, @ts_mid BIGINT, @ts_low BIGINT;
+        %s
+        SELECT @ts_high, @ts_mid, @ts_low;
+    """ % "\n".join(lines)
+
+    wrong = []
+    for high in [3, 45_000, 90_000, 5 * 10**8, 197_857_390_625, 2**47 + 1, 2**48 - 1]:
+        for middle in [0, 1, 2048]:
+            boundary = high * 2**41 + middle * 2**29
+            for distance in [-109_951_163, -109_951_162, -10_995, -1000, -3, -2, -1, 0, 1]:
+                tick = boundary + distance
+                cursor.execute(batch, str(tick))
+                expected = (tick >> 41, (tick >> 29) % 4096, tick % 2**29)
+                actual = tuple(cursor.fetchone())
+                if actual != expected:
+                    wrong.append((tick, expected, actual))
+    assert wrong == []
