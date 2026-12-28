@@ -12,9 +12,15 @@ public static class HeeRanjIdDbContextExtensions
     /// Installs the HeeRanjID schema, functions, and seed data.
     /// Calls heer_configure() to bake in epoch and precision.
     /// </summary>
-    public static void InstallHeeRanjId(this DbContext context, string backend = "postgres")
+    /// <param name="context">The context of the database to install into.</param>
+    /// <param name="earlierRanjIds">
+    /// Before you run this on an existing database, read <see cref="EarlierRanjIds"/>.
+    /// </param>
+    /// <param name="backend"><c>postgres</c> or <c>mssql</c>.</param>
+    public static void InstallHeeRanjId(
+        this DbContext context, EarlierRanjIds earlierRanjIds, string backend = "postgres")
     {
-        var sql = SqlHelper.GetInstallSql(backend);
+        var sql = SqlHelper.GetInstallSql(earlierRanjIds, backend);
         context.Database.ExecuteSqlRaw(sql);
 
         var seed = SqlHelper.GetSeedSql(backend);

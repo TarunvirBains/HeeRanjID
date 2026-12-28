@@ -95,6 +95,15 @@ error instead.
 
 For MSSQL, the extension issues `EXEC heer_set_node_id @P1`, `EXEC generate_ranjids @in_node_id = @P1, @requested_count = @P2`, etc., and decodes the returned `BINARY(16)` columns via `RanjId.fromBytes` to preserve the canonical big-endian sort order. The `RanjId.fromBytes(bytes)` / `id.toBytes()` factory and method pair on the native NAPI surface mirrors the `.NET` binding's `RanjId.FromBytes` / `ToBytes` shape and bypasses the mixed-endian swizzle that `uniqueidentifier`/`Guid` round-trips would otherwise apply.
 
+`install()` creates the database objects, for example from a migration:
+
+```typescript
+await prisma.$heeranjid.install('earlier-ranjids-checked')
+```
+
+The argument is your statement that this is a new database, or that you have
+read [Misdated RanjIds before 0.6.0](https://github.com/TarunvirBains/HeeRanjID/blob/main/docs/migrations/misdated-ranjids.md).
+
 The MSSQL `install()` path splits the bundled `.sql` scripts on `GO` batch
 separators and issues each batch as a separate `$executeRawUnsafe` call,
 because `GO` is a `sqlcmd`/SSMS-only batch separator and is not understood

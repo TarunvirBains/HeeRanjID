@@ -1,4 +1,5 @@
 use heeranjid::Error;
+use heeranjid::schema_shared::EarlierRanjIdsChecked;
 use sqlx::Executor;
 use sqlx::FromRow;
 
@@ -19,21 +20,48 @@ fn map_sql_error(err: sqlx::Error) -> crate::GenerateError {
 pub const SCHEMA_SQL: &str = include_str!("../sql/schema.sql");
 pub const SESSION_SQL: &str = include_str!("../sql/functions/session.sql");
 pub const GENERATE_HEERID_SQL: &str = include_str!("../sql/functions/generate_heerid.sql");
-pub const GENERATE_RANJID_SQL: &str = include_str!("../sql/functions/generate_ranjid.sql");
-pub const INSTALL_SQL: &str = concat!(
-    include_str!("../sql/schema.sql"),
-    "\n",
-    include_str!("../sql/functions/session.sql"),
-    "\n",
-    include_str!("../sql/functions/generate_heerid.sql"),
-    "\n",
-    include_str!("../sql/functions/generate_ranjid.sql"),
-);
-pub const CONFIGURE_SQL: &str = include_str!("../sql/functions/configure.sql");
+pub const SEED_SQL: &str = include_str!("../sql/seed.sql");
 pub const FETCH_NODE_SQL: &str = include_str!("../sql/queries/fetch_node.sql");
 pub const FETCH_EPOCH_SQL: &str = include_str!("../sql/queries/fetch_epoch.sql");
-pub const SEED_SQL: &str = include_str!("../sql/seed.sql");
 pub const FETCH_ACTIVE_NODE_SQL: &str = include_str!("../sql/queries/fetch_active_node.sql");
+
+/// SQL of the `generate_ranjid()` / `generate_ranjids()` functions.
+///
+/// Replaces the constant `GENERATE_RANJID_SQL` of 0.5. Before you run this on an
+/// existing database, read [`EarlierRanjIdsChecked`].
+pub const fn generate_ranjid_sql(_: EarlierRanjIdsChecked) -> &'static str {
+    include_str!("../sql/functions/generate_ranjid.sql")
+}
+
+/// SQL of the schema and all generator functions, in dependency order.
+///
+/// Replaces the constant `INSTALL_SQL` of 0.5. Before you run this on an
+/// existing database, read [`EarlierRanjIdsChecked`].
+///
+/// A database that uses `heer_configure()` also needs [`configure_sql`],
+/// followed by a call of `heer_configure()`. Otherwise its old `heer_configure()`
+/// puts the old generators back the next time it runs.
+pub const fn install_sql(_: EarlierRanjIdsChecked) -> &'static str {
+    concat!(
+        include_str!("../sql/schema.sql"),
+        "\n",
+        include_str!("../sql/functions/session.sql"),
+        "\n",
+        include_str!("../sql/functions/generate_heerid.sql"),
+        "\n",
+        include_str!("../sql/functions/generate_ranjid.sql"),
+    )
+}
+
+/// SQL of the `heer_configure()` function, which bakes the epoch and precision
+/// from `heer_config` into the generators.
+///
+/// Replaces the constant `CONFIGURE_SQL` of 0.5. `heer_configure()` installs the
+/// RanjId generators, so before you run this on an existing database, read
+/// [`EarlierRanjIdsChecked`].
+pub const fn configure_sql(_: EarlierRanjIdsChecked) -> &'static str {
+    include_str!("../sql/functions/configure.sql")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct HeerNode {
@@ -59,19 +87,47 @@ pub fn validate_heer_node_id(node_id: i32) -> Result<u16, Error> {
     Ok(node_id as u16)
 }
 
-pub async fn install_schema<'e, E>(executor: E) -> Result<(), sqlx::Error>
+/// Installs the schema and the generator functions by running [`install_sql`].
+///
+/// Upgrading a database from before 0.6.0 replaces its RanjId generators: read
+/// [`EarlierRanjIdsChecked`] first.
+///
+/// # Errors
+///
+/// Returns the error of the database, for example when the role may not create
+/// tables.
+pub async fn install_schema<'e, E>(
+    executor: E,
+    earlier_ranjids: EarlierRanjIdsChecked,
+) -> Result<(), sqlx::Error>
 where
     E: Executor<'e, Database = sqlx::Postgres>,
 {
-    sqlx::raw_sql(INSTALL_SQL).execute(executor).await?;
+    sqlx::raw_sql(install_sql(earlier_ranjids))
+        .execute(executor)
+        .await?;
     Ok(())
 }
 
-pub async fn install_configure<'e, E>(executor: E) -> Result<(), sqlx::Error>
+/// Installs the `heer_configure()` function by running [`configure_sql`]. It does
+/// not call it.
+///
+/// Upgrading a database from before 0.6.0 replaces its RanjId generators: read
+/// [`EarlierRanjIdsChecked`] first.
+///
+/// # Errors
+///
+/// Returns the error of the database.
+pub async fn install_configure<'e, E>(
+    executor: E,
+    earlier_ranjids: EarlierRanjIdsChecked,
+) -> Result<(), sqlx::Error>
 where
     E: Executor<'e, Database = sqlx::Postgres>,
 {
-    sqlx::raw_sql(CONFIGURE_SQL).execute(executor).await?;
+    sqlx::raw_sql(configure_sql(earlier_ranjids))
+        .execute(executor)
+        .await?;
     Ok(())
 }
 

@@ -7,6 +7,7 @@
 //! tick can be chosen.
 
 use heeranjid::{RanjId, RanjPrecision};
+use heeranjid_sqlx::EarlierRanjIdsChecked;
 use sqlx::{Connection, Executor, PgConnection, Row};
 use uuid::Uuid;
 
@@ -21,12 +22,17 @@ const BIG_BANG: u128 = 197_857_390_625 << 41;
 /// Every copy of the generator SQL: name, installation, `heer_configure()`.
 fn copies() -> [(&'static str, String, &'static str); 3] {
     use heeranjid::postgres_schema as core;
+    let checked = EarlierRanjIdsChecked;
     [
-        ("heeranjid", core::INSTALL_SQL.into(), core::CONFIGURE_SQL),
+        (
+            "heeranjid",
+            core::install_sql(checked).into(),
+            core::configure_sql(checked),
+        ),
         (
             "heeranjid-sqlx",
-            heeranjid_sqlx::INSTALL_SQL.into(),
-            heeranjid_sqlx::CONFIGURE_SQL,
+            heeranjid_sqlx::install_sql(checked).into(),
+            heeranjid_sqlx::configure_sql(checked),
         ),
         (
             "sql submodule",
@@ -272,7 +278,7 @@ async fn a_rounded_quotient_misdates_ids_that_an_exact_split_issues_again() {
     let Some(mut db) = Db::new().await else {
         return;
     };
-    let install = heeranjid_sqlx::INSTALL_SQL;
+    let install = heeranjid_sqlx::install_sql(EarlierRanjIdsChecked);
     db.install(&with_rounded_quotient(install)).await;
     db.set_offset(BIG_BANG).await;
 
@@ -280,7 +286,8 @@ async fn a_rounded_quotient_misdates_ids_that_an_exact_split_issues_again() {
     let wrong = db.generate(1).await;
     assert_eq!(wrong.timestamp(), BIG_BANG - 5_000 + (1 << 41));
 
-    db.run(heeranjid_sqlx::GENERATE_RANJID_SQL).await;
+    db.run(heeranjid_sqlx::generate_ranjid_sql(EarlierRanjIdsChecked))
+        .await;
     db.fix_clock().await;
     db.set_clock((1 << 41) - 5_000).await;
     assert_eq!(db.generate(1).await, wrong);
@@ -311,7 +318,7 @@ async fn the_correction_restores_the_intended_ids_and_their_references() {
     let Some(mut db) = Db::new().await else {
         return;
     };
-    let install = heeranjid_sqlx::INSTALL_SQL;
+    let install = heeranjid_sqlx::install_sql(EarlierRanjIdsChecked);
     db.install(&with_rounded_quotient(install)).await;
     db.run(heeranjid::postgres_schema::DESC_FLIP_SQL).await;
     db.run(
@@ -362,7 +369,8 @@ async fn the_correction_restores_the_intended_ids_and_their_references() {
         )
         .await
         .unwrap();
-    db.run(heeranjid_sqlx::GENERATE_RANJID_SQL).await;
+    db.run(heeranjid_sqlx::generate_ranjid_sql(EarlierRanjIdsChecked))
+        .await;
     db.run("COMMIT").await;
 
     let mut expected: Vec<_> = ids.iter().filter(|(a, b)| a != b).copied().collect();
@@ -413,7 +421,7 @@ async fn an_id_dated_too_early_is_corrected_too() {
     let Some(mut db) = Db::new().await else {
         return;
     };
-    let install = heeranjid_sqlx::INSTALL_SQL;
+    let install = heeranjid_sqlx::install_sql(EarlierRanjIdsChecked);
     db.install(&with_rounded_quotient(install)).await;
     let boundary = 90_000 << 41;
     db.set_offset(boundary).await;
@@ -436,13 +444,14 @@ async fn the_correction_after_the_upgrade_keeps_ids_of_the_new_generators() {
     let Some(mut db) = Db::new().await else {
         return;
     };
-    let install = heeranjid_sqlx::INSTALL_SQL;
+    let install = heeranjid_sqlx::install_sql(EarlierRanjIdsChecked);
     db.install(&with_rounded_quotient(install)).await;
     db.set_offset(BIG_BANG).await;
     db.run("CREATE TABLE events (id uuid PRIMARY KEY)").await;
     let (wrong, meant) = issue(&mut db, BIG_BANG, &[-5_000]).await[0];
 
-    db.run(heeranjid_sqlx::GENERATE_RANJID_SQL).await;
+    db.run(heeranjid_sqlx::generate_ranjid_sql(EarlierRanjIdsChecked))
+        .await;
     db.fix_clock().await;
     // Right, although an old generator would have moved it.
     db.set_clock((1 << 29) - 1).await;
@@ -464,7 +473,8 @@ async fn the_correction_refuses_an_incomplete_or_unsafe_list() {
     let Some(mut db) = Db::new().await else {
         return;
     };
-    db.install(heeranjid_sqlx::INSTALL_SQL).await;
+    db.install(heeranjid_sqlx::install_sql(EarlierRanjIdsChecked))
+        .await;
     db.run(
         "CREATE TABLE events (id uuid PRIMARY KEY); \
          CREATE TABLE comments (event_id uuid REFERENCES events ON UPDATE SET NULL)",

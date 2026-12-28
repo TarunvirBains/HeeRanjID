@@ -1,7 +1,7 @@
 use heeranjid::RanjId;
 use heeranjid_sqlx::{
-    fetch_epoch, fetch_node, install_configure, install_schema, seed_default_node, validate_epoch,
-    validate_heer_node_id, validate_startup,
+    EarlierRanjIdsChecked, fetch_epoch, fetch_node, install_configure, install_schema,
+    seed_default_node, validate_epoch, validate_heer_node_id, validate_startup,
 };
 use sqlx::{Connection, Executor, PgConnection};
 
@@ -39,7 +39,9 @@ async fn postgres_helpers_fetch_node_and_epoch() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"
@@ -83,7 +85,9 @@ async fn postgres_sql_generates_monotonic_heerids() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"
@@ -141,7 +145,9 @@ async fn postgres_sql_rejects_future_clock_state() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"
@@ -202,7 +208,9 @@ async fn startup_validates_active_node() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
     seed_default_node(&mut conn).await.unwrap();
 
     let node = validate_startup(&mut conn, 1).await.unwrap();
@@ -225,7 +233,9 @@ async fn startup_rejects_inactive_node() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', false)"#,
@@ -252,7 +262,9 @@ async fn startup_rejects_unknown_node() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     let err = validate_startup(&mut conn, 99).await.unwrap_err();
     assert!(err.to_string().contains("not registered or not active"));
@@ -273,7 +285,9 @@ async fn startup_rejects_missing_epoch() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     let err = validate_epoch(&mut conn).await.unwrap_err();
     assert!(err.to_string().contains("epoch is not configured"));
@@ -294,7 +308,9 @@ async fn startup_validates_epoch() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_config (id, epoch) VALUES (1, TIMESTAMP '2024-01-01 00:00:00')"#,
@@ -321,7 +337,9 @@ async fn ranjid_sql_generates_valid_uuidv8() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -360,7 +378,9 @@ async fn ranjid_sql_generates_monotonic_batch() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -415,7 +435,9 @@ async fn ranjid_sql_rejects_clock_rollback() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -458,7 +480,9 @@ async fn ranjid_rust_helper_generates_valid_id() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -497,7 +521,9 @@ async fn heerid_sql_non_spanning_rejects_overflow() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -537,7 +563,9 @@ async fn heerid_sql_spanning_handles_overflow() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -591,7 +619,9 @@ async fn heerid_sql_rejects_missing_epoch() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -623,7 +653,9 @@ async fn heerid_sql_rejects_missing_session_node() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -660,7 +692,9 @@ async fn heerid_rust_helper_generates_valid_id() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -699,7 +733,9 @@ async fn heerid_sql_order_by_matches_generation_order() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -751,7 +787,9 @@ async fn ranjid_sql_order_by_matches_generation_order() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -804,8 +842,12 @@ async fn schema_install_is_idempotent() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -832,7 +874,9 @@ async fn heerid_works_as_column_default() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -893,7 +937,9 @@ async fn ranjid_works_as_column_default() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -955,7 +1001,9 @@ async fn ranjid_big_bang_epoch_generates_valid_ids() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -1037,7 +1085,9 @@ async fn ranjid_session_supports_large_node_ids() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     // Register a node with ID beyond HeerId's 511 limit
     conn.execute(
@@ -1094,7 +1144,9 @@ async fn generate_heerid_surfaces_typed_rollback() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -1146,7 +1198,9 @@ async fn ranjid_sql_rejects_clock_rollback_typed() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -1202,7 +1256,9 @@ async fn install_configure_and_call_heer_configure() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     // Manual seed — avoids the ON CONFLICT DO NOTHING in seed_default_node()
     // conflicting with the precision-specific epoch row inserted below.
@@ -1226,7 +1282,7 @@ async fn install_configure_and_call_heer_configure() {
         .unwrap();
 
     // Install the heer_configure() stored procedure.
-    install_configure(&mut conn)
+    install_configure(&mut conn, EarlierRanjIdsChecked)
         .await
         .expect("install_configure should succeed");
 
@@ -1263,7 +1319,9 @@ async fn decoded_ranjid_timestamp_is_current() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     conn.execute(
         r#"INSERT INTO heer_nodes (node_id, name, is_active) VALUES (1, 'default', true)"#,
@@ -1352,7 +1410,9 @@ async fn configured_ranjid_path_surfaces_hard_clock_rollback() {
         .await
         .unwrap();
 
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     // Manual seed — avoids the ON CONFLICT DO NOTHING in seed_default_node()
     // conflicting with the precision-specific epoch row inserted below.
@@ -1376,7 +1436,7 @@ async fn configured_ranjid_path_surfaces_hard_clock_rollback() {
         .unwrap();
 
     // Activate the configured path.
-    install_configure(&mut conn)
+    install_configure(&mut conn, EarlierRanjIdsChecked)
         .await
         .expect("install_configure");
     conn.execute("SELECT heer_configure()")
@@ -1445,7 +1505,9 @@ async fn heer_configure_upgrade_drops_old_overload() {
         .unwrap();
 
     // Step 1: Install base schema.
-    install_schema(&mut conn).await.unwrap();
+    install_schema(&mut conn, EarlierRanjIdsChecked)
+        .await
+        .unwrap();
 
     // Manual seed.
     conn.execute(
@@ -1476,7 +1538,7 @@ async fn heer_configure_upgrade_drops_old_overload() {
     .expect("create old zero-arg heer_configure overload");
 
     // Step 3: install_configure() must DROP the old overload before creating the new one.
-    install_configure(&mut conn)
+    install_configure(&mut conn, EarlierRanjIdsChecked)
         .await
         .expect("install_configure should succeed and drop the old overload");
 

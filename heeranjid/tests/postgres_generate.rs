@@ -18,6 +18,7 @@
 
 #![cfg(feature = "postgres")]
 
+use heeranjid::postgres_schema::EarlierRanjIdsChecked;
 use std::env;
 use tokio_postgres::NoTls;
 
@@ -48,7 +49,7 @@ async fn setup_schema(client: &tokio_postgres::Client, name: &str) {
         .execute(&format!("SET search_path TO {name}"), &[])
         .await
         .expect("set search_path");
-    heeranjid::postgres_schema::install_schema(client)
+    heeranjid::postgres_schema::install_schema(client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
     heeranjid::postgres_schema::seed_default_node(client)

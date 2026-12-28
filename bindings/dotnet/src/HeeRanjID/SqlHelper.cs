@@ -22,12 +22,17 @@ public static class SqlHelper
         set => _sqlBasePath = value;
     }
 
-    public static string GetInstallSql(string backend = "postgres")
+    /// <summary>Returns the SQL of the schema and all generators.</summary>
+    /// <param name="earlierRanjIds">
+    /// Before you run this on an existing database, read <see cref="EarlierRanjIds"/>.
+    /// </param>
+    /// <param name="backend"><c>postgres</c> or <c>mssql</c>.</param>
+    public static string GetInstallSql(EarlierRanjIds earlierRanjIds, string backend = "postgres")
         => string.Join("\n",
             GetSchemaSql(backend),
             GetSessionSql(backend),
             GetGenerateHeerIdSql(backend),
-            GetGenerateRanjIdSql(backend));
+            GetGenerateRanjIdSql(earlierRanjIds, backend));
 
     public static string GetSchemaSql(string backend = "postgres")
         => ReadFile(backend, "schema.sql");
@@ -41,7 +46,12 @@ public static class SqlHelper
         return ReadFile(backend, Path.Combine(subdir, "generate_heerid.sql"));
     }
 
-    public static string GetGenerateRanjIdSql(string backend = "postgres")
+    /// <summary>Returns the SQL of the RanjId generators.</summary>
+    /// <param name="earlierRanjIds">
+    /// Before you run this on an existing database, read <see cref="EarlierRanjIds"/>.
+    /// </param>
+    /// <param name="backend"><c>postgres</c> or <c>mssql</c>.</param>
+    public static string GetGenerateRanjIdSql(EarlierRanjIds earlierRanjIds, string backend = "postgres")
     {
         var subdir = backend == "mssql" ? "procedures" : "functions";
         return ReadFile(backend, Path.Combine(subdir, "generate_ranjid.sql"));

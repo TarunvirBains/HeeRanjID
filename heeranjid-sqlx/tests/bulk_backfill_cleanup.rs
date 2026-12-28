@@ -30,8 +30,8 @@
 //! round-5 review fix).
 
 use heeranjid::postgres_schema::{
-    ColumnPair, IdKind, install_all_desc_support, install_autofill_trigger_for_table,
-    install_schema, seed_default_node,
+    ColumnPair, EarlierRanjIdsChecked, IdKind, install_all_desc_support,
+    install_autofill_trigger_for_table, install_schema, seed_default_node,
 };
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Acquire, Executor, Row};
@@ -67,7 +67,9 @@ async fn cleanup_loop_drains_row_that_fast_loop_skipped() {
     });
 
     // --- Install schema + desc support + set node id ---
-    install_schema(&pg_client).await.expect("install_schema");
+    install_schema(&pg_client, EarlierRanjIdsChecked)
+        .await
+        .expect("install_schema");
     let _ = seed_default_node(&pg_client).await;
     install_all_desc_support(&pg_client)
         .await

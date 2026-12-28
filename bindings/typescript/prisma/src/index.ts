@@ -1,7 +1,13 @@
 import { HeerId, RanjId } from "heeranjid";
 import { getInstallSQL, getSeedSQL, getConfigureSQL } from "./setup.js";
-import { type Backend, assertBackend, assertIdKind } from "./validators.js";
-export type { Backend } from "./validators.js";
+import {
+  type Backend,
+  type EarlierRanjIdsChecked,
+  assertBackend,
+  assertEarlierRanjIdsChecked,
+  assertIdKind,
+} from "./validators.js";
+export type { Backend, EarlierRanjIdsChecked } from "./validators.js";
 
 /**
  * Shape expected from Prisma's `$queryRaw` for a single HeerId row.
@@ -124,11 +130,16 @@ export interface HeeranjidClient {
      * Install the HeeRanjID schema, functions, seed data, and call
      * heer_configure(). Safe to call in a migration.
      *
+     * @param earlierRanjIds - Always `"earlier-ranjids-checked"`. Before you
+     *   run this on an existing database, read {@link EarlierRanjIdsChecked}.
      * @param backend - Database backend. If omitted, falls back to the
      *   backend supplied to {@link heeranjidExtension}; if that was also
      *   omitted, defaults to `"postgres"`.
      */
-    install(backend?: Backend): Promise<void>;
+    install(
+      earlierRanjIds: EarlierRanjIdsChecked,
+      backend?: Backend
+    ): Promise<void>;
   };
 }
 
@@ -313,21 +324,24 @@ export function heeranjidExtension(
           return rows.map((row) => RanjId.fromString(row.id));
         },
 
-        async install(backend?: Backend): Promise<void> {
+        async install(
+          earlierRanjIds: EarlierRanjIdsChecked,
+          backend?: Backend
+        ): Promise<void> {
           const ctx = this as any;
           const client = ctx.$parent ?? ctx;
+          assertEarlierRanjIdsChecked(earlierRanjIds, "install");
           // Runtime validation (V2): validate the explicit override when
           // present; `extensionBackend` was already validated at
           // construction time so the fall-through path is safe.
           if (backend !== undefined) {
             assertBackend(backend, "install");
           }
-          // install() accepts an explicit backend override for backward
-          // compatibility; if omitted, fall back to the extension-level
+          // If the override is omitted, fall back to the extension-level
           // backend captured at heeranjidExtension() construction.
           const resolvedBackend: Backend = backend ?? extensionBackend;
 
-          const installSQL = getInstallSQL(resolvedBackend);
+          const installSQL = getInstallSQL(resolvedBackend, earlierRanjIds);
           const seedSQL = getSeedSQL(resolvedBackend);
 
           if (resolvedBackend === "mssql") {

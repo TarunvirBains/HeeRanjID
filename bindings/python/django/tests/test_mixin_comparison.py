@@ -430,11 +430,11 @@ def db_tables():
             pg_sql.SCHEMA,
             pg_sql.SESSION,
             pg_sql.GENERATE_HEERID,
-            pg_sql.GENERATE_RANJID,
+            pg_sql.generate_ranjid_sql(earlier_ranjids_checked=True),
             pg_sql.SEED,
         ]:
             cur.execute(sql)
-        cur.execute(pg_sql.CONFIGURE)
+        cur.execute(pg_sql.configure_sql(earlier_ranjids_checked=True))
         cur.execute(
             """
             INSERT INTO heer_config (id, epoch, precision)

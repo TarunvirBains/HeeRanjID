@@ -24,7 +24,9 @@
 //!     --test desc_codec -- --test-threads=1
 //! ```
 
-use heeranjid::postgres_schema::{install_all_desc_support, install_schema, seed_default_node};
+use heeranjid::postgres_schema::{
+    EarlierRanjIdsChecked, install_all_desc_support, install_schema, seed_default_node,
+};
 use heeranjid::{HeerIdDesc, RanjIdDesc};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Executor, PgPool};
@@ -48,7 +50,9 @@ async fn setup(url: &str, tables: &[&str]) -> PgPool {
         let _ = pg_conn.await;
     });
 
-    install_schema(&pg_client).await.expect("install_schema");
+    install_schema(&pg_client, EarlierRanjIdsChecked)
+        .await
+        .expect("install_schema");
     let _ = seed_default_node(&pg_client).await;
     install_all_desc_support(&pg_client)
         .await

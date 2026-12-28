@@ -176,6 +176,15 @@ This is the recommended approach for distributed systems. If you are running a s
 
 The `heeranjid_django` migration installs the SQL schema into your database. It is reversible — rolling back removes all installed functions and tables cleanly.
 
+### Upgrading from 0.5
+
+On PostgreSQL, `migrate heeranjid_django` replaces the RanjId generators. Those of
+0.5 and earlier could issue RanjIds with a wrong timestamp. If your database has
+issued RanjIds, the migration stops until you set
+`HEERANJID_EARLIER_RANJIDS_CHECKED = True`. Before you do, follow
+[Misdated RanjIds before 0.6.0](https://github.com/TarunvirBains/HeeRanjID/blob/main/docs/migrations/misdated-ranjids.md): the corrected
+generators can otherwise issue some of the old IDs a second time.
+
 ### Replacing an existing UUIDField with RanjIdField
 
 If you have a model that currently uses Django's built-in `UUIDField` and want to switch to `RanjIdField`, you can do so with a standard `AlterField` migration — **as long as the column has no existing rows** (or the table has not yet been created).

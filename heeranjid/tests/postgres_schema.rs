@@ -13,6 +13,7 @@
 
 #![cfg(feature = "postgres")]
 
+use heeranjid::postgres_schema::EarlierRanjIdsChecked;
 use std::env;
 use tokio_postgres::NoTls;
 
@@ -56,7 +57,7 @@ async fn install_schema_creates_tables() {
         .expect("set search_path");
 
     // Run install_schema.
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema should succeed");
 
@@ -78,7 +79,7 @@ async fn install_schema_creates_tables() {
     );
 
     // Re-run install_schema to verify idempotency.
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema should be idempotent");
 
@@ -118,7 +119,7 @@ async fn seed_default_node_creates_row() {
         .expect("set search_path");
 
     // Install schema first.
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
 
@@ -192,7 +193,7 @@ async fn desc_flip_round_trips_inside_postgres() {
         .expect("set search_path");
 
     // Install schema, seed, and all desc support.
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
     heeranjid::postgres_schema::seed_default_node(&client)
@@ -257,7 +258,7 @@ async fn generate_id_after_seed() {
         .expect("set search_path");
 
     // Install schema and seed.
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
     heeranjid::postgres_schema::seed_default_node(&client)
@@ -315,7 +316,7 @@ async fn autofill_trigger_populates_desc_column_on_insert_and_update() {
         .expect("set search_path");
 
     // Install schema + all desc support (flip fns are what the trigger calls).
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
     heeranjid::postgres_schema::seed_default_node(&client)
@@ -467,7 +468,7 @@ async fn generate_ids_desc_returns_flipped_batch() {
         .await
         .expect("set search_path");
 
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
     heeranjid::postgres_schema::seed_default_node(&client)
@@ -678,7 +679,7 @@ async fn generate_ranjids_desc_returns_flipped_batch() {
         .await
         .expect("set search_path");
 
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
     heeranjid::postgres_schema::seed_default_node(&client)
@@ -903,7 +904,7 @@ async fn install_configure_and_call_heer_configure() {
         .expect("set search_path");
 
     // Base schema + functions.
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
 
@@ -935,7 +936,7 @@ async fn install_configure_and_call_heer_configure() {
         .expect("insert heer_ranj_node_state");
 
     // Install the heer_configure() stored procedure.
-    heeranjid::postgres_schema::install_configure(&client)
+    heeranjid::postgres_schema::install_configure(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_configure should succeed");
 
@@ -986,7 +987,7 @@ async fn decoded_ranjid_timestamp_is_current() {
         .await
         .expect("set search_path");
 
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
 
@@ -1106,7 +1107,7 @@ async fn configured_ranjid_path_surfaces_hard_clock_rollback() {
         .await
         .expect("set search_path");
 
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
 
@@ -1138,7 +1139,7 @@ async fn configured_ranjid_path_surfaces_hard_clock_rollback() {
         .expect("insert heer_ranj_node_state");
 
     // Activate the configured path.
-    heeranjid::postgres_schema::install_configure(&client)
+    heeranjid::postgres_schema::install_configure(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_configure");
     client
@@ -1221,7 +1222,7 @@ async fn heer_configure_upgrade_drops_old_overload() {
         .expect("set search_path");
 
     // Step 1: Install base schema.
-    heeranjid::postgres_schema::install_schema(&client)
+    heeranjid::postgres_schema::install_schema(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_schema");
 
@@ -1261,7 +1262,7 @@ async fn heer_configure_upgrade_drops_old_overload() {
         .expect("create old zero-arg heer_configure overload");
 
     // Step 3: install_configure() must DROP the old overload before creating the new one.
-    heeranjid::postgres_schema::install_configure(&client)
+    heeranjid::postgres_schema::install_configure(&client, EarlierRanjIdsChecked)
         .await
         .expect("install_configure should succeed and drop the old overload");
 

@@ -1,7 +1,12 @@
 import { existsSync, readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
-import { type Backend, assertBackend } from "./validators.js";
+import {
+  type Backend,
+  type EarlierRanjIdsChecked,
+  assertBackend,
+  assertEarlierRanjIdsChecked,
+} from "./validators.js";
 
 /**
  * Directory containing this source / built file.
@@ -103,14 +108,20 @@ function readRoutineSQL(
  *   `$executeRawUnsafe` call with a dialect-mismatch error that does not
  *   point at the misconfiguration. Forcing the caller to spell the
  *   backend out makes the mismatch a TypeScript compile error instead.
+ * @param earlierRanjIds - Before you run this on an existing database, read
+ *   {@link EarlierRanjIdsChecked}.
  */
-export function getInstallSQL(backend: Backend): string {
+export function getInstallSQL(
+  backend: Backend,
+  earlierRanjIds: EarlierRanjIdsChecked
+): string {
   // Runtime validation (V3): JS callers / `any` casts can pass invalid
   // strings that would silently route to the postgres branch in
   // `readSQL` / `readRoutineSQL` (which hardcodes `"functions"` for
   // anything not `"mssql"`). Validating up front throws a clear error
   // instead of producing a file-not-found at a downstream readFileSync.
   assertBackend(backend, "getInstallSQL");
+  assertEarlierRanjIdsChecked(earlierRanjIds, "getInstallSQL");
   const sqlRoot = resolveSqlRoot();
   return [
     readSQL(sqlRoot, backend, "schema.sql"),
@@ -131,10 +142,17 @@ export function getInstallSQL(backend: Backend): string {
  *   rationale (consistent with the `withAutoIds` policy of forbidding a
  *   silent `"postgres"` default that would silently mismatch sqlserver
  *   consumers).
+ * @param earlierRanjIds - `heer_configure()` installs the RanjId generators.
+ *   Before you run this on an existing database, read
+ *   {@link EarlierRanjIdsChecked}.
  */
-export function getConfigureSQL(backend: Backend): string {
+export function getConfigureSQL(
+  backend: Backend,
+  earlierRanjIds: EarlierRanjIdsChecked
+): string {
   // Runtime validation (V3): see `getInstallSQL` for the rationale.
   assertBackend(backend, "getConfigureSQL");
+  assertEarlierRanjIdsChecked(earlierRanjIds, "getConfigureSQL");
   const sqlRoot = resolveSqlRoot();
   return readRoutineSQL(sqlRoot, backend, "configure.sql");
 }
