@@ -96,8 +96,8 @@ export function assertIdKind(value: unknown, modelName: string): asserts value i
  * - A new database has nothing to check. Neither has one that only used
  *   microsecond precision without a `ranj_epoch_offset`, no RanjIds, or SQL
  *   Server.
- * - For any other existing database, run the correction script first. The guide
- *   has the affected settings and the steps:
+ * - For any other existing database, follow the guide first. It has the affected
+ *   settings and the steps:
  *   https://github.com/TarunvirBains/HeeRanjID/blob/main/docs/migrations/misdated-ranjids.md
  *
  * The value changes nothing at run time. It exists so that an upgrade from 0.5

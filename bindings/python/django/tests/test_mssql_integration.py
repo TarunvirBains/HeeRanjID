@@ -488,7 +488,7 @@ def test_ranjid_timestamp_is_split_exactly(cursor, script):
     """ % "\n".join(lines)
 
     wrong = []
-    for high in [3, 45_000, 90_000, 5 * 10**8, 197_857_390_625, 2**47 + 1, 2**48 - 1]:
+    for high in [1, 3, 45_000, 90_000, 5 * 10**8, 197_857_390_625, 2**47 + 1, 2**48 - 1]:
         for middle in [0, 1, 2048]:
             boundary = high * 2**41 + middle * 2**29
             for distance in [-109_951_163, -109_951_162, -10_995, -1000, -3, -2, -1, 0, 1]:
@@ -499,3 +499,52 @@ def test_ranjid_timestamp_is_split_exactly(cursor, script):
                 if actual != expected:
                     wrong.append((tick, expected, actual))
     assert wrong == []
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["installed", "configured"])
+@pytest.mark.parametrize("high", [2, 13_643, 197_857_390_625])
+def test_ranjid_has_the_timestamp_of_the_generator_before_a_boundary(cursor, configured, high):
+    """Runs the real procedures in the last second before a multiple of 2^41.
+
+    A quotient that is rounded to six decimals is wrong there. The clock cannot be
+    set, so the epoch offset moves it to that place.
+    """
+    from heeranjid.sql import mssql
+
+    def run(sql):
+        for batch in sql.split("\nGO"):
+            if batch.strip():
+                cursor.execute(batch)
+
+    boundary = high * 2**41
+    try:
+        for _ in range(10):
+            cursor.execute(
+                """
+                UPDATE heer_config SET [precision] = 'us', ranj_epoch_offset =
+                    CAST(? AS NUMERIC(38,0)) - DATEDIFF_BIG(MICROSECOND, epoch, SYSUTCDATETIME());
+                UPDATE heer_ranj_node_state SET last_id_time = 0, last_sequence = 0;
+                """,
+                str(boundary - 900_000),
+            )
+            if configured:
+                cursor.execute("EXEC heer_configure")
+            else:
+                run(mssql.GENERATE_RANJID)
+            cursor.execute("EXEC generate_ranjid @in_node_id = 1")
+            issued = RanjId.from_str(str(uuid.UUID(bytes=bytes(cursor.fetchone()[0]))))
+            cursor.execute("SELECT last_id_time FROM heer_ranj_node_state WHERE node_id = 1")
+            tick = int(cursor.fetchone()[0])
+            assert issued.timestamp == tick
+            if boundary - 1_000_000 < tick < boundary:
+                break
+        else:
+            pytest.fail("never generated an ID in the last second before the boundary")
+    finally:
+        cursor.execute(
+            """
+            UPDATE heer_config SET ranj_epoch_offset = 0;
+            UPDATE heer_ranj_node_state SET last_id_time = 0, last_sequence = 0;
+            """
+        )
+        cursor.execute("EXEC heer_configure")

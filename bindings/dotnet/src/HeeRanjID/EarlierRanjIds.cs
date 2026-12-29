@@ -14,8 +14,8 @@ namespace HeeRanjID;
 /// <para>
 /// A new database has nothing to check. Neither has one that only used
 /// microsecond precision without a <c>ranj_epoch_offset</c>, no RanjIds, or SQL
-/// Server. For any other existing database, run the correction script first. The
-/// guide has the affected settings and the steps:
+/// Server. For any other existing database, follow the guide first. It has the
+/// affected settings and the steps:
 /// https://github.com/TarunvirBains/HeeRanjID/blob/main/docs/migrations/misdated-ranjids.md
 /// </para>
 /// </remarks>

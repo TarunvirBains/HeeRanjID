@@ -201,20 +201,34 @@ before you upgrade an existing PostgreSQL database.**
 - Fixed: the PostgreSQL generators could issue a RanjId with a wrong timestamp
   shortly before the timestamp reached a multiple of 2^41 or 2^29 ticks. The
   division rounded, and the ID was then dated up to 25 days (in microseconds) too
-  late, or, rarely, too early. Databases with a `ranj_epoch_offset` or a precision
-  finer than microseconds are affected. Microsecond precision without an offset,
-  HeerIds and IDs built with `RanjId::new` are not.
-- Added: `sql/postgres/upgrades/fix_misdated_ranjids.sql` corrects such IDs. This
-  matters because the corrected generators could otherwise issue some of them a
-  second time.
-- Breaking: everything that installs these generators now asks you to confirm that
-  you checked the earlier RanjIds, in Rust, Python, TypeScript and .NET. The Django
-  migration asks only if the database has issued RanjIds. The guide lists the old
-  and the new calls. For a new database, pass the value and go on.
+  late, or, rarely, too early. This affects large `ranj_epoch_offset` values,
+  femtoseconds from about 83 hours after the epoch, picoseconds from about 9.5
+  years, and single requests for several hundred thousand IDs or more in these
+  precisions or nanoseconds. Microsecond precision without an offset is not
+  affected, nor are HeerIds, SQL Server, and IDs built with `RanjId::new`. The SQL
+  Server procedures have an exact form of the calculation now too, with the same
+  results.
+- Added: the guide explains how to upgrade an affected database. This matters
+  because the corrected generators can issue some of the wrong IDs a second time.
+  `sql/postgres/upgrades/fix_misdated_ranjids.sql` corrects them in the clear
+  cases, and stops in all others.
+- Breaking: the functions that install these generators now ask you to confirm
+  that you checked the earlier RanjIds, in Rust, Python, TypeScript and .NET. The
+  Django migrations and the `psql` script `install.sql` ask if they find old
+  generators. The guide lists the old and the new calls. For a new database, pass
+  the value and go on.
+- Breaking: `heeranjid-django` needs Django 5.0. It never worked with 4.2, although
+  it said so.
 - Changed: `ranj_id_decode` in the C API, and `RanjId.TimestampMicros` in .NET,
   return the largest 64-bit value for a timestamp that does not fit. They cut off
   the upper bits before.
-- Fixed: `RanjId.Timestamp` in .NET is exact to the microsecond.
+- Fixed: `InstallHeeRanjId` in .NET installs `heer_configure` before it calls it,
+  and works on SQL Server. The package includes the SQL files. `RanjId.Timestamp`
+  is exact to the microsecond.
+- Fixed: `install()` of the Prisma extension sends one statement for each call on
+  PostgreSQL.
+- Fixed: running the SQL Server seed script again no longer resets the epoch and
+  the precision.
 
 ### v0.5.0
 

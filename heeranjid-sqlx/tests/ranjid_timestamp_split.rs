@@ -147,13 +147,6 @@ impl Db {
         RanjId::from_uuid(id).unwrap()
     }
 
-    async fn ids(&mut self, query: &str) -> Vec<Uuid> {
-        sqlx::query_scalar(query)
-            .fetch_all(&mut self.conn)
-            .await
-            .unwrap()
-    }
-
     async fn insert(&mut self, sql: &'static str, ids: &[Uuid]) {
         let mut query = sqlx::query(sql);
         for id in ids {
@@ -169,10 +162,21 @@ impl Db {
             "TRUNCATE pg_temp.ranjid_columns; INSERT INTO ranjid_columns VALUES {columns}"
         ))
         .await;
-        let rows = sqlx::query("SELECT old_id, new_id FROM pg_temp.fix_misdated_ranjids()")
-            .fetch_all(&mut self.conn)
-            .await?;
+        let rows = sqlx::query(
+            "SELECT old_id, new_id \
+             FROM pg_temp.fix_misdated_ranjids(only_old_generators => true)",
+        )
+        .fetch_all(&mut self.conn)
+        .await?;
         Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+    }
+
+    /// Runs the correction, which must stop with an error that contains `message`.
+    async fn refuses(&mut self, columns: &str, message: &str) {
+        match self.fix(columns).await {
+            Ok(changed) => panic!("changed {} IDs instead of: {message}", changed.len()),
+            Err(error) => assert!(error.to_string().contains(message), "{error}"),
+        }
     }
 
     async fn drop(mut self) {
@@ -207,9 +211,19 @@ async fn every_copy_splits_the_timestamp_exactly() {
         db.install(&install).await;
 
         // The generators of a plain installation work in microseconds.
+        // The number of decimals changes at 3 * 10^16, 3 * 10^20 and 3 * 10^24, and
+        // for the lower quotient at 6 * 10^16. The list has both sides of each.
         for boundary in [
             3 << 41,
+            13_642 << 41,
+            13_643 << 41,
+            27_284 << 41,
+            27_285 << 41,
             45_000 << 41,
+            136_424_205 << 41,
+            136_424_206 << 41,
+            1_364_242_052_659 << 41,
+            1_364_242_052_660 << 41,
             90_000 << 41,
             BIG_BANG,
             ((1u128 << 48) - 1) << 41,
@@ -294,63 +308,56 @@ async fn a_rounded_quotient_misdates_ids_that_an_exact_split_issues_again() {
     db.drop().await;
 }
 
-/// Issues one ID of node 1 for each clock position with the old generators.
+/// Installs the old generators with an epoch offset, and a table for the IDs.
+async fn old_installation(tick: u128) -> Option<Db> {
+    let mut db = Db::new().await?;
+    let install = heeranjid_sqlx::install_sql(EarlierRanjIdsChecked);
+    db.install(&with_rounded_quotient(install)).await;
+    db.set_offset(tick).await;
+    db.run("CREATE TABLE events (id uuid PRIMARY KEY)").await;
+    Some(db)
+}
+
+/// Issues one ID of node 1 for each clock position, in microseconds from `tick`.
 /// Returns the IDs as issued and as they were meant.
-async fn issue(db: &mut Db, boundary: u128, clocks: &[i64]) -> Vec<(Uuid, Uuid)> {
+async fn issue(db: &mut Db, tick: u128, clocks: &[i64]) -> Vec<(Uuid, Uuid)> {
     let mut ids = Vec::new();
     for us in clocks {
         db.set_clock(*us).await;
         let issued = db.generate(1).await;
-        let meant = RanjId::new(
-            boundary.checked_add_signed((*us).into()).unwrap(),
-            RanjPrecision::Microseconds,
-            1,
-            0,
-        )
-        .unwrap();
-        ids.push((issued.as_uuid(), meant.as_uuid()));
+        let meant = ranjid(tick.checked_add_signed((*us).into()).unwrap());
+        ids.push((issued.as_uuid(), meant));
     }
     ids
 }
 
+fn ranjid(tick: u128) -> Uuid {
+    RanjId::new(tick, RanjPrecision::Microseconds, 1, 0)
+        .unwrap()
+        .as_uuid()
+}
+
 #[tokio::test]
 async fn the_correction_restores_the_intended_ids_and_their_references() {
-    let Some(mut db) = Db::new().await else {
+    let Some(mut db) = old_installation(BIG_BANG).await else {
         return;
     };
-    let install = heeranjid_sqlx::install_sql(EarlierRanjIdsChecked);
-    db.install(&with_rounded_quotient(install)).await;
     db.run(heeranjid::postgres_schema::DESC_FLIP_SQL).await;
     db.run(
-        "CREATE TABLE events (id uuid PRIMARY KEY, meant uuid NOT NULL, id_desc uuid UNIQUE); \
+        "DROP TABLE events; \
+         CREATE TABLE events (id uuid PRIMARY KEY, meant uuid NOT NULL, id_desc uuid UNIQUE); \
          CREATE TABLE comments (event_id uuid NOT NULL REFERENCES events, meant uuid NOT NULL); \
          CREATE TABLE likes (event_id uuid REFERENCES events ON UPDATE CASCADE \
              DEFERRABLE INITIALLY IMMEDIATE, meant uuid)",
     )
     .await;
 
-    // The second boundary is 2^41 ticks after the first, so the right ID of its
-    // -5000 is the wrong ID that the first -5000 got. The third is where the
-    // lower quotient alone is wrong.
-    const NEXT: i64 = 1 << 41;
+    // Before a multiple of 2^41, on it, before one of 2^29, and in between.
     const MIDDLE: i64 = 1 << 29;
-    let clocks = [
-        -5_000,
-        -10_996,
-        -2,
-        0,
-        MIDDLE - 1,
-        MIDDLE - 3,
-        NEXT - 5_000,
-        // Its right ID is the wrong ID of NEXT - 5000.
-        2 * NEXT - 5_000,
-        7,
-    ];
-    db.set_offset(BIG_BANG).await;
+    let clocks = [-5_000, -10_996, -2, 0, MIDDLE - 1, MIDDLE - 3, 7];
     let ids = issue(&mut db, BIG_BANG, &clocks).await;
-    let wrong = ids.iter().filter(|(issued, meant)| issued != meant).count();
-    assert_eq!(wrong, 5);
-    assert_eq!(ids[6].1, ids[0].0, "the IDs of this test must meet");
+    let mut expected: Vec<_> = ids.iter().filter(|(a, b)| a != b).copied().collect();
+    assert_eq!(expected.len(), 3);
     for (issued, meant) in &ids {
         for sql in [
             "INSERT INTO events VALUES ($1, $2, ranjid_to_desc($1))",
@@ -362,28 +369,37 @@ async fn the_correction_restores_the_intended_ids_and_their_references() {
     }
 
     db.run("BEGIN").await;
-    let changed = db
+    let mut changed = db
         .fix(
-            "('events', 'id', false), ('events', 'id_desc', true), \
-              ('comments', 'event_id', false), ('likes', 'event_id', false)",
+            "('events', 'id', false), ('comments', 'event_id', false), \
+              ('likes', 'event_id', false)",
         )
         .await
         .unwrap();
+    // Each ID is listed once for each column.
+    changed.dedup_by_key(|(old, _)| *old);
+    changed.sort();
+    changed.dedup();
+    expected.sort();
+    assert_eq!(changed, expected);
+    assert_eq!(
+        db.fix("('events', 'id_desc', true)").await.unwrap().len(),
+        3
+    );
     db.run(heeranjid_sqlx::generate_ranjid_sql(EarlierRanjIdsChecked))
         .await;
     db.run("COMMIT").await;
 
-    let mut expected: Vec<_> = ids.iter().filter(|(a, b)| a != b).copied().collect();
-    expected.sort();
-    assert_eq!(changed, expected);
-    let left = db
-        .ids(
-            "SELECT meant FROM events WHERE id <> meant OR id_desc <> ranjid_to_desc(meant) \
-             UNION ALL SELECT meant FROM comments WHERE event_id <> meant \
-             UNION ALL SELECT meant FROM likes WHERE event_id IS DISTINCT FROM meant",
-        )
-        .await;
-    assert!(left.is_empty(), "{left:?}");
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM events \
+                 WHERE id <> meant OR id_desc <> ranjid_to_desc(meant)) \
+              + (SELECT count(*) FROM comments WHERE event_id <> meant) \
+              + (SELECT count(*) FROM likes WHERE event_id IS DISTINCT FROM meant)",
+    )
+    .fetch_one(&mut db.conn)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
 
     // The foreign keys are as before.
     let deferrable: Vec<(String, bool, bool)> = sqlx::query_as(
@@ -401,108 +417,216 @@ async fn the_correction_restores_the_intended_ids_and_their_references() {
         ]
     );
 
-    // The clock reaches the timestamps of the wrong IDs, and nothing collides.
+    // The clock reaches the timestamp of a wrong ID, and nothing collides.
     db.fix_clock().await;
-    db.set_clock(3 * NEXT - 5_000).await;
+    db.set_clock((1 << 41) - 5_000).await;
     let again = db.generate(1).await.as_uuid();
-    assert!(ids.iter().any(|(issued, _)| *issued == again));
+    assert_eq!(again, ids[0].0);
     db.insert("INSERT INTO events (id, meant) VALUES ($1, $1)", &[again])
         .await;
-
-    // A second run finds nothing that it is sure about.
-    let all = "('events', 'id', false), ('events', 'id_desc', true), \
-               ('comments', 'event_id', false), ('likes', 'event_id', false)";
-    assert_eq!(db.fix(all).await.unwrap(), []);
     db.drop().await;
 }
 
 #[tokio::test]
-async fn an_id_dated_too_early_is_corrected_too() {
-    let Some(mut db) = Db::new().await else {
+async fn the_correction_handles_ids_that_are_dated_too_early() {
+    let tick = 90_000 << 41;
+    let Some(mut db) = old_installation(tick).await else {
         return;
     };
-    let install = heeranjid_sqlx::install_sql(EarlierRanjIdsChecked);
-    db.install(&with_rounded_quotient(install)).await;
-    let boundary = 90_000 << 41;
-    db.set_offset(boundary).await;
-    let ids = issue(&mut db, boundary, &[-2, -1]).await;
+    let ids = issue(&mut db, tick, &[-2]).await;
     let early = RanjId::from_uuid(ids[0].0).unwrap().timestamp();
-    assert_eq!(early, boundary - 2 + (1 << 29) - (1 << 41));
-    db.run("CREATE TABLE events (id uuid PRIMARY KEY)").await;
-    for (issued, _) in &ids {
-        db.insert("INSERT INTO events VALUES ($1)", &[*issued])
+    assert_eq!(early, tick - 2 + (1 << 29) - (1 << 41));
+    db.insert("INSERT INTO events VALUES ($1)", &[ids[0].0])
+        .await;
+    assert_eq!(db.fix("('events', 'id')").await.unwrap(), ids);
+    db.drop().await;
+}
+
+/// The number of decimals of the quotient changes between these two ticks, and
+/// so does the error. Both give the same ID.
+#[tokio::test]
+async fn the_correction_refuses_an_id_with_two_originals() {
+    let mut issued = Vec::new();
+    for tick in [59_998_150_504_480_767, 60_000_348_990_865_407] {
+        let Some(mut db) = old_installation(tick).await else {
+            return;
+        };
+        let (wrong, meant) = issue(&mut db, tick, &[0]).await[0];
+        assert_ne!(wrong, meant);
+        issued.push(wrong);
+        db.insert("INSERT INTO events VALUES ($1)", &[wrong]).await;
+        db.refuses("('events', 'id')", "exactly one possible original")
             .await;
+        db.drop().await;
     }
-    let mut expected = ids.clone();
-    expected.sort();
-    assert_eq!(db.fix("('events', 'id')").await.unwrap(), expected);
+    assert_eq!(issued[0], issued[1]);
+}
+
+/// The upper part wraps to 0, and the result looks like a time just after the
+/// epoch.
+#[tokio::test]
+async fn the_correction_refuses_an_id_that_may_come_from_the_end_of_the_range() {
+    let tick = (1 << 89) - 5_000;
+    let Some(mut db) = old_installation(tick).await else {
+        return;
+    };
+    let ids = issue(&mut db, tick, &[0]).await;
+    assert_eq!(ids[0].0, ranjid((1 << 41) - 5_000));
+    db.insert("INSERT INTO events VALUES ($1)", &[ids[0].0])
+        .await;
+    db.refuses("('events', 'id')", "exactly one possible original")
+        .await;
     db.drop().await;
 }
 
 #[tokio::test]
-async fn the_correction_after_the_upgrade_keeps_ids_of_the_new_generators() {
-    let Some(mut db) = Db::new().await else {
+async fn the_correction_refuses_an_original_that_is_in_use() {
+    let Some(mut db) = old_installation(BIG_BANG).await else {
         return;
     };
-    let install = heeranjid_sqlx::install_sql(EarlierRanjIdsChecked);
-    db.install(&with_rounded_quotient(install)).await;
-    db.set_offset(BIG_BANG).await;
-    db.run("CREATE TABLE events (id uuid PRIMARY KEY)").await;
-    let (wrong, meant) = issue(&mut db, BIG_BANG, &[-5_000]).await[0];
-
-    db.run(heeranjid_sqlx::generate_ranjid_sql(EarlierRanjIdsChecked))
-        .await;
-    db.fix_clock().await;
-    // Right, although an old generator would have moved it.
-    db.set_clock((1 << 29) - 1).await;
-    let right = db.generate(1).await.as_uuid();
-    db.insert("INSERT INTO events VALUES ($1), ($2)", &[wrong, right])
-        .await;
-
-    assert_eq!(db.fix("('events', 'id')").await.unwrap(), [(wrong, meant)]);
-    let mut kept = db.ids("SELECT id FROM events ORDER BY id").await;
-    kept.sort();
-    let mut expected = vec![meant, right];
-    expected.sort();
-    assert_eq!(kept, expected);
-    db.drop().await;
-}
-
-#[tokio::test]
-async fn the_correction_refuses_an_incomplete_or_unsafe_list() {
-    let Some(mut db) = Db::new().await else {
-        return;
-    };
-    db.install(heeranjid_sqlx::install_sql(EarlierRanjIdsChecked))
-        .await;
-    db.run(
-        "CREATE TABLE events (id uuid PRIMARY KEY); \
-         CREATE TABLE comments (event_id uuid REFERENCES events ON UPDATE SET NULL)",
+    // The original of the second ID is the wrong ID that the first one got.
+    let ids = issue(&mut db, BIG_BANG, &[-5_000, (1 << 41) - 5_000]).await;
+    assert_eq!(ids[1].1, ids[0].0);
+    db.insert(
+        "INSERT INTO events VALUES ($1), ($2)",
+        &[ids[0].0, ids[1].0],
     )
     .await;
-    for (columns, message) in [
-        (
-            "('events', 'id')",
-            "comments.event_id references events.id and must be listed",
-        ),
-        (
-            "('comments', 'event_id')",
-            "events.id is referenced by comments.event_id and must be listed",
-        ),
-        (
-            "('events', 'id'), ('comments', 'event_id')",
-            "has an ON UPDATE action that cannot follow a changed ID",
-        ),
-    ] {
-        let error = db.fix(columns).await.unwrap_err().to_string();
-        assert!(error.contains(message), "{error}");
-    }
-    db.run("TRUNCATE pg_temp.ranjid_columns").await;
+    db.refuses("('events', 'id')", "already contains the original")
+        .await;
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn the_correction_refuses_ids_of_other_generators() {
+    let Some(mut db) = old_installation(BIG_BANG).await else {
+        return;
+    };
+    let wrong = issue(&mut db, BIG_BANG, &[-5_000]).await[0].0;
+    db.insert("INSERT INTO events VALUES ($1)", &[wrong]).await;
+
+    // An old generator would have moved this one, and moved no other tick here.
+    db.run("CREATE TABLE others (id uuid)").await;
+    let right = ranjid((13_643 << 41) - 1);
+    db.insert("INSERT INTO others VALUES ($1)", &[right]).await;
+    db.refuses("('others', 'id')", "exactly one possible original")
+        .await;
+    db.run("UPDATE others SET id = '6b0c9a52-6f0b-4d3e-9a55-0c1d2e3f4a5b'")
+        .await;
+    db.refuses("('others', 'id')", "is not a RanjId").await;
+
+    // The operator has to state it too.
     let error = sqlx::raw_sql("SELECT * FROM pg_temp.fix_misdated_ranjids()")
         .execute(&mut db.conn)
         .await
         .unwrap_err()
         .to_string();
+    assert!(error.contains("only_old_generators => true"), "{error}");
+
+    // Nothing after the corrected generators, whatever the state of the node.
+    db.run(heeranjid_sqlx::generate_ranjid_sql(EarlierRanjIdsChecked))
+        .await;
+    db.run("DELETE FROM heer_ranj_node_state").await;
+    db.refuses("('events', 'id')", "is not one from before 0.6.0")
+        .await;
+    db.drop().await;
+}
+
+#[tokio::test]
+async fn the_correction_refuses_tables_that_it_cannot_follow() {
+    let Some(mut db) = old_installation(BIG_BANG).await else {
+        return;
+    };
+    let wrong = issue(&mut db, BIG_BANG, &[-5_000]).await[0].0;
+    db.insert("INSERT INTO events VALUES ($1)", &[wrong]).await;
+    db.run(
+        "CREATE TABLE set_null (id uuid REFERENCES events ON UPDATE SET NULL); \
+         CREATE TABLE parted (id uuid) PARTITION BY RANGE (id); \
+         CREATE TABLE part PARTITION OF parted DEFAULT; \
+         ALTER TABLE part ADD UNIQUE (id); \
+         CREATE TABLE part_child (id uuid REFERENCES part (id) ON UPDATE SET NULL); \
+         CREATE TABLE base (id uuid); \
+         CREATE TABLE heir () INHERITS (base); \
+         CREATE TABLE guarded (id uuid); \
+         CREATE FUNCTION keep() RETURNS trigger LANGUAGE plpgsql \
+             AS 'BEGIN RETURN NULL; END'; \
+         CREATE TRIGGER keep BEFORE UPDATE ON guarded FOR EACH ROW EXECUTE FUNCTION keep(); \
+         CREATE TABLE ruled (id uuid); \
+         CREATE RULE keep AS ON UPDATE TO ruled DO INSTEAD NOTHING; \
+         CREATE TABLE numbers (id bigint)",
+    )
+    .await;
+    let plain = "is not a plain table";
+    for (columns, message) in [
+        ("('events', 'id')", "list both set_null.id and events.id"),
+        (
+            "('events', 'id'), ('set_null', 'id')",
+            "cannot follow a changed ID",
+        ),
+        ("('parted', 'id')", plain),
+        ("('part', 'id')", plain),
+        ("('base', 'id')", plain),
+        ("('heir', 'id')", plain),
+        ("('guarded', 'id')", "has triggers"),
+        ("('ruled', 'id')", "has rules"),
+        ("('numbers', 'id')", "has no ordinary uuid column id"),
+    ] {
+        db.refuses(columns, message).await;
+    }
+    db.run("TRUNCATE pg_temp.ranjid_columns").await;
+    let error =
+        sqlx::raw_sql("SELECT * FROM pg_temp.fix_misdated_ranjids(only_old_generators => true)")
+            .execute(&mut db.conn)
+            .await
+            .unwrap_err()
+            .to_string();
     assert!(error.contains("list the columns to check"), "{error}");
+    db.drop().await;
+}
+
+/// `install.sql` starts with this check, because psql has no other way to ask.
+#[tokio::test]
+async fn an_installation_script_stops_at_old_generators() {
+    const CHECK: &str = include_str!("../../sql/postgres/upgrades/check_earlier_ranjids.sql");
+    let script = include_str!("../../sql/postgres/install.sql");
+    assert!(
+        script.starts_with(
+            "\\set ON_ERROR_STOP on\n\\i postgres/upgrades/check_earlier_ranjids.sql\n"
+        )
+    );
+
+    let Some(mut db) = Db::new().await else {
+        return;
+    };
+    let checked = EarlierRanjIdsChecked;
+    db.run(CHECK).await;
+    db.run(heeranjid_sqlx::install_sql(checked)).await;
+    db.run(heeranjid_sqlx::configure_sql(checked)).await;
+    db.run(CHECK).await;
+
+    // Either of the two is enough: heer_configure() contains the generators.
+    for (old, new) in [
+        (
+            heeranjid_sqlx::generate_ranjid_sql(checked),
+            heeranjid_sqlx::generate_ranjid_sql(checked),
+        ),
+        (
+            heeranjid_sqlx::configure_sql(checked),
+            heeranjid_sqlx::configure_sql(checked),
+        ),
+    ] {
+        db.run(&with_rounded_quotient(old)).await;
+        let error = sqlx::raw_sql(CHECK)
+            .execute(&mut db.conn)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("generators from before 0.6.0"), "{error}");
+        db.run("SET heeranjid.earlier_ranjids_checked = 'true'")
+            .await;
+        db.run(CHECK).await;
+        db.run("RESET heeranjid.earlier_ranjids_checked").await;
+        db.run(new).await;
+    }
     db.drop().await;
 }

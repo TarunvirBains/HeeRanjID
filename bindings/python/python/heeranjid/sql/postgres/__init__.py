@@ -10,13 +10,14 @@ issue the same IDs a second time.
 
 * A new database has nothing to check. Neither has one that only used microsecond
   precision without a ``ranj_epoch_offset``, or no RanjIds.
-* For any other existing database, run the correction script first. The guide has
-  the affected settings and the steps:
+* For any other existing database, follow the guide first. It has the affected
+  settings and the steps:
   https://github.com/TarunvirBains/HeeRanjID/blob/main/docs/migrations/misdated-ranjids.md
 
 The constants ``GENERATE_RANJID`` and ``CONFIGURE`` install these generators. They
 became the functions :func:`generate_ranjid_sql` and :func:`configure_sql`, which
-ask you to confirm that you did this.
+ask you to confirm that you did this. ``INSTALL`` is a ``psql`` script for a checkout
+of the SQL repository. It stops by itself if it finds the old generators.
 """
 
 from importlib import resources

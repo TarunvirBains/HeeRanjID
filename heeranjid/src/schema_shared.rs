@@ -60,10 +60,7 @@ impl std::error::Error for SharedSchemaError {}
 /// * **Any other existing database**, that is one with a `ranj_epoch_offset` or
 ///   with a precision finer than microseconds, may hold such IDs. The corrected
 ///   generators reach those future timestamps later and then **issue the same IDs
-///   a second time**. Run the correction script before or together with the
-///   installation.
-///
-/// The [upgrade guide] has the affected settings, the script and its limits.
+///   a second time**. Follow the [upgrade guide] before you install them.
 ///
 /// The value has no effect at run time. It exists so that an upgrade from 0.5
 /// stops here instead of skipping this step without a word.
