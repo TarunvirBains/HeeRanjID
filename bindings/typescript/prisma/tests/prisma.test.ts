@@ -361,6 +361,17 @@ describe("Prisma extension", () => {
 
       const last = executeCalls[executeCalls.length - 1];
       expect(last.sql).toBe("SELECT heer_configure()");
+      // Prisma accepts one statement for each call.
+      expect(executeCalls).toHaveLength(3);
+      for (const [call, script] of [
+        [executeCalls[0], getInstallSQL("postgres", "earlier-ranjids-checked")],
+        [executeCalls[1], getSeedSQL("postgres")],
+      ] as const) {
+        expect(script).not.toContain("$heeranjid_");
+        expect(call.sql).toBe(
+          `DO $heeranjid_do$ BEGIN EXECUTE $heeranjid_script$\n${script}\n$heeranjid_script$; END $heeranjid_do$`
+        );
+      }
     });
   });
 

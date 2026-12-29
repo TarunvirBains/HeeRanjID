@@ -359,16 +359,23 @@ export function heeranjidExtension(
             }
             await client.$executeRawUnsafe(`EXEC heer_configure`);
           } else {
-            // Postgres: the install/seed SQL is a single statement-list
-            // batch with no `GO` separators; issue it as one call.
-            await client.$executeRawUnsafe(installSQL);
-            await client.$executeRawUnsafe(seedSQL);
+            await client.$executeRawUnsafe(asSingleStatement(installSQL));
+            await client.$executeRawUnsafe(asSingleStatement(seedSQL));
             await client.$executeRawUnsafe(`SELECT heer_configure()`);
           }
         },
       },
     },
   };
+}
+
+/**
+ * Wraps a PostgreSQL script in one `DO` statement, because Prisma sends
+ * `$executeRawUnsafe` as a prepared statement, which can hold only one. PL/pgSQL
+ * `EXECUTE` runs all statements of the script in order.
+ */
+function asSingleStatement(script: string): string {
+  return `DO $heeranjid_do$ BEGIN EXECUTE $heeranjid_script$\n${script}\n$heeranjid_script$; END $heeranjid_do$`;
 }
 
 export { getNodeId, getInstallSQL, getSeedSQL, getConfigureSQL };
