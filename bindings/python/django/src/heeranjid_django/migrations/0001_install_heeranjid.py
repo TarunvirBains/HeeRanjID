@@ -2,6 +2,8 @@
 
 from django.db import migrations
 
+from heeranjid_django.earlier_ranjids import require_earlier_ranjids_checked
+
 
 def _get_sql_parts(schema_editor):
     """Return the SQL scripts for the current database backend, in order."""
@@ -22,7 +24,7 @@ def _get_sql_parts(schema_editor):
         postgres.SCHEMA,
         postgres.SESSION,
         postgres.GENERATE_HEERID,
-        # This migration creates the generators, so there are no earlier RanjIds.
+        # forwards() checks this first.
         postgres.generate_ranjid_sql(earlier_ranjids_checked=True),
         postgres.configure_sql(earlier_ranjids_checked=True),
         postgres.SEED,
@@ -30,6 +32,11 @@ def _get_sql_parts(schema_editor):
 
 
 def forwards(apps, schema_editor):
+    if schema_editor.connection.vendor == "postgresql":
+        # Another installation may have created the generators already.
+        with schema_editor.connection.cursor() as cursor:
+            require_earlier_ranjids_checked(cursor)
+
     sql_parts = _get_sql_parts(schema_editor)
 
     backend = "mssql" if schema_editor.connection.vendor == "microsoft" else "postgres"

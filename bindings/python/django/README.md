@@ -59,7 +59,7 @@ When a system outgrows HeerId's limits, it can migrate to RanjId. The conversion
 pip install heeranjid-django
 ```
 
-Requires `heeranjid` (installed automatically) and Django 4.2 or later.
+Requires `heeranjid` (installed automatically) and Django 5.0 or later.
 
 ### Database setup
 
@@ -180,7 +180,7 @@ The `heeranjid_django` migration installs the SQL schema into your database. It 
 
 On PostgreSQL, `migrate heeranjid_django` replaces the RanjId generators. Those of
 0.5 and earlier could issue RanjIds with a wrong timestamp. If your database has
-issued RanjIds, the migration stops until you set
+these generators, the migration stops until you set
 `HEERANJID_EARLIER_RANJIDS_CHECKED = True`. Before you do, follow
 [Misdated RanjIds before 0.6.0](https://github.com/TarunvirBains/HeeRanjID/blob/main/docs/migrations/misdated-ranjids.md): the corrected
 generators can otherwise issue some of the old IDs a second time.

@@ -307,60 +307,78 @@ class TestQueryRoundtrip:
             assert obj.id.node_id == node_id
 
 
-# ── TestExactRanjIdTimestampsMigration ──
+# ── TestEarlierRanjIds ──
 
 
-class TestExactRanjIdTimestampsMigration:
-    """The migration that replaces the rounding generators of 0.5."""
+class TestEarlierRanjIds:
+    """Both migrations replace the generators, and ask before they do."""
 
     @pytest.fixture(autouse=True)
-    def rounding_generator(self, cursor):
-        from heeranjid.sql import postgres
-
-        exact = postgres.generate_ranjid_sql(earlier_ranjids_checked=True)
-        rounding = re.sub(
-            r"div\(current_tick, (2::NUMERIC \^ \d+)\)", r"floor(current_tick / (\1))", exact
-        )
-        assert rounding != exact
-        cursor.execute(rounding)
+    def exact_generators(self, cursor):
         yield
-        cursor.execute(exact)
+        for sql in self._scripts():
+            cursor.execute(sql)
 
     @staticmethod
-    def _migrate():
+    def _scripts():
+        from heeranjid.sql import postgres
+
+        return [
+            postgres.generate_ranjid_sql(earlier_ranjids_checked=True),
+            postgres.configure_sql(earlier_ranjids_checked=True),
+        ]
+
+    @staticmethod
+    def _old(sql):
+        old = re.sub(
+            r"div\(current_tick, (2::NUMERIC \^ \d+)\)", r"floor(current_tick / (\1))", sql
+        )
+        assert old != sql
+        return old
+
+    @staticmethod
+    def _migrate(name):
         from importlib import import_module
 
         from django.db import connection
 
-        name = "heeranjid_django.migrations.0002_exact_ranjid_timestamps"
         with connection.schema_editor() as schema_editor:
-            import_module(name).forwards(None, schema_editor)
+            import_module(f"heeranjid_django.migrations.{name}").forwards(None, schema_editor)
 
     @staticmethod
-    def _splits_exactly(cursor):
-        cursor.execute(
-            "SELECT prosrc LIKE '%div(current_tick,%' FROM pg_proc "
-            "WHERE oid = 'generate_ranjids(integer, integer, boolean)'::regprocedure"
-        )
-        return cursor.fetchone()[0]
+    def _all_exact(cursor):
+        from heeranjid_django.earlier_ranjids import OLD_GENERATORS_INSTALLED
 
-    def test_asks_about_ranjids_that_were_issued(self, cursor):
+        cursor.execute(OLD_GENERATORS_INSTALLED)
+        return not cursor.fetchone()[0]
+
+    @pytest.mark.parametrize("migration", ["0001_install_heeranjid", "0002_exact_ranjid_timestamps"])
+    @pytest.mark.parametrize("old", [(0, 1), (0,), (1,)], ids=["both", "generator", "configure"])
+    def test_stops_at_old_generators(self, cursor, migration, old):
         from django.core.exceptions import ImproperlyConfigured
         from django.test import override_settings
 
-        cursor.execute("SELECT generate_ranjid(1)")
+        for index, sql in enumerate(self._scripts()):
+            cursor.execute(self._old(sql) if index in old else sql)
+
         with pytest.raises(ImproperlyConfigured, match="misdated-ranjids.md"):
-            self._migrate()
-        assert not self._splits_exactly(cursor)
+            self._migrate(migration)
+        # Only True counts. A string from the environment does not.
+        with override_settings(HEERANJID_EARLIER_RANJIDS_CHECKED="False"):
+            with pytest.raises(ImproperlyConfigured):
+                self._migrate(migration)
+        assert not self._all_exact(cursor)
 
         with override_settings(HEERANJID_EARLIER_RANJIDS_CHECKED=True):
-            self._migrate()
-        assert self._splits_exactly(cursor)
+            self._migrate(migration)
+        assert self._all_exact(cursor)
+        # heer_configure() does not bring the old generators back.
+        cursor.execute("SELECT heer_configure()")
+        assert self._all_exact(cursor)
 
-    def test_does_not_ask_if_no_ranjid_was_issued(self, cursor):
-        cursor.execute("UPDATE heer_ranj_node_state SET last_id_time = 0, last_sequence = 0")
-        self._migrate()
-        assert self._splits_exactly(cursor)
-        # The exact generators need nothing, even after they issued IDs.
-        cursor.execute("SELECT generate_ranjid(1)")
-        self._migrate()
+    def test_does_not_ask_with_exact_generators(self, cursor):
+        for sql in self._scripts():
+            cursor.execute(sql)
+        self._migrate("0001_install_heeranjid")
+        self._migrate("0002_exact_ranjid_timestamps")
+        assert self._all_exact(cursor)
