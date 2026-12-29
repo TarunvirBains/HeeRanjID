@@ -5,7 +5,6 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>HeeRanjID</RootNamespace>
-    <IncludeSql>false</IncludeSql>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
@@ -13,9 +12,12 @@
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(IncludeSql)' == 'true'">
-    <Content Include="..\..\..\sql\**\*.sql"
+  <!-- SqlHelper reads these files next to the assembly, also in projects that use the package. -->
+  <ItemGroup>
+    <Content Include="..\..\..\..\sql\**\*.sql"
              Link="sql\%(RecursiveDir)%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest" />
+             CopyToOutputDirectory="PreserveNewest"
+             PackagePath="contentFiles\any\any\sql\%(RecursiveDir)%(Filename)%(Extension)"
+             PackageCopyToOutput="true" />
   </ItemGroup>
 </Project>

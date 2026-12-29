@@ -13,6 +13,16 @@ public class SqlHelperTests
         Assert.Contains("CREATE", sql, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("postgres")]
+    [InlineData("mssql")]
+    public void GetInstallSql_IncludesHeerConfigure(string backend)
+    {
+        Assert.Contains(
+            SqlHelper.GetConfigureSql(EarlierRanjIds.Checked, backend),
+            SqlHelper.GetInstallSql(EarlierRanjIds.Checked, backend));
+    }
+
     [Fact]
     public void GetSchemaSql_ReturnsNonEmpty()
     {

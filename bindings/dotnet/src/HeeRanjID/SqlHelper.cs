@@ -22,7 +22,10 @@ public static class SqlHelper
         set => _sqlBasePath = value;
     }
 
-    /// <summary>Returns the SQL of the schema and all generators.</summary>
+    /// <summary>
+    /// Returns the SQL of the schema, all generators and <c>heer_configure</c>. The
+    /// scripts for <c>mssql</c> contain <c>GO</c> lines, which separate batches.
+    /// </summary>
     /// <param name="earlierRanjIds">
     /// Before you run this on an existing database, read <see cref="EarlierRanjIds"/>.
     /// </param>
@@ -32,7 +35,8 @@ public static class SqlHelper
             GetSchemaSql(backend),
             GetSessionSql(backend),
             GetGenerateHeerIdSql(backend),
-            GetGenerateRanjIdSql(earlierRanjIds, backend));
+            GetGenerateRanjIdSql(earlierRanjIds, backend),
+            GetConfigureSql(earlierRanjIds, backend));
 
     public static string GetSchemaSql(string backend = "postgres")
         => ReadFile(backend, "schema.sql");
@@ -57,6 +61,20 @@ public static class SqlHelper
         return ReadFile(backend, Path.Combine(subdir, "generate_ranjid.sql"));
     }
 
+    /// <summary>
+    /// Returns the SQL of <c>heer_configure</c>, which installs the generators for the
+    /// epoch and precision in <c>heer_config</c>.
+    /// </summary>
+    /// <param name="earlierRanjIds">
+    /// Before you run this on an existing database, read <see cref="EarlierRanjIds"/>.
+    /// </param>
+    /// <param name="backend"><c>postgres</c> or <c>mssql</c>.</param>
+    public static string GetConfigureSql(EarlierRanjIds earlierRanjIds, string backend = "postgres")
+    {
+        var subdir = backend == "mssql" ? "procedures" : "functions";
+        return ReadFile(backend, Path.Combine(subdir, "configure.sql"));
+    }
+
     public static string GetSessionSql(string backend = "postgres")
     {
         var subdir = backend == "mssql" ? "procedures" : "functions";
@@ -68,8 +86,8 @@ public static class SqlHelper
         var path = Path.Combine(SqlBasePath, backend, relativePath);
         if (!File.Exists(path))
             throw new FileNotFoundException(
-                $"SQL file not found: {path}. Ensure SQL files are available " +
-                $"(build with IncludeSql=true or provide sql/ directory).", path);
+                $"SQL file not found: {path}. The package copies the SQL files to the " +
+                $"output directory. Set {nameof(SqlBasePath)} if they are elsewhere.", path);
         return File.ReadAllText(path);
     }
 }

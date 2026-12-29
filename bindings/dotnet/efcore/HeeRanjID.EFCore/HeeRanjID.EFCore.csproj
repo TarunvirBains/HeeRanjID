@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../src/HeeRanjID/HeeRanjID.csproj" />
+    <!-- By default, PrivateAssets includes the content files. Projects need the SQL files. -->
+    <ProjectReference Include="../../src/HeeRanjID/HeeRanjID.csproj" PrivateAssets="analyzers;build" />
   </ItemGroup>
 </Project>

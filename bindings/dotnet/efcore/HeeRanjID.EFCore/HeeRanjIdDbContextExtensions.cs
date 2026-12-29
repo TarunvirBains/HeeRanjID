@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.RegularExpressions;
 using HeeRanjID;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -20,11 +21,16 @@ public static class HeeRanjIdDbContextExtensions
     public static void InstallHeeRanjId(
         this DbContext context, EarlierRanjIds earlierRanjIds, string backend = "postgres")
     {
-        var sql = SqlHelper.GetInstallSql(earlierRanjIds, backend);
-        context.Database.ExecuteSqlRaw(sql);
-
-        var seed = SqlHelper.GetSeedSql(backend);
-        context.Database.ExecuteSqlRaw(seed);
+        foreach (var script in new[]
+                 { SqlHelper.GetInstallSql(earlierRanjIds, backend), SqlHelper.GetSeedSql(backend) })
+        {
+            // GO separates batches in the scripts for SQL Server. It is not SQL.
+            foreach (var batch in Regex.Split(script, @"^\s*GO\s*$", RegexOptions.Multiline))
+            {
+                if (!string.IsNullOrWhiteSpace(batch))
+                    context.Database.ExecuteSqlRaw(batch);
+            }
+        }
 
         // Configure to bake in epoch/precision
         if (backend == "mssql")
