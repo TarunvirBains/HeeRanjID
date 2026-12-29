@@ -36,6 +36,39 @@ impl std::fmt::Display for SharedSchemaError {
 
 impl std::error::Error for SharedSchemaError {}
 
+/// Your statement that you checked the RanjIds an existing PostgreSQL database
+/// issued before 0.6.0. Everything that installs the corrected generators asks
+/// for it.
+///
+/// ```
+/// use heeranjid::schema_shared::EarlierRanjIdsChecked;
+/// # fn install_sql(_: EarlierRanjIdsChecked) {}
+/// install_sql(EarlierRanjIdsChecked);
+/// ```
+///
+/// # What was wrong
+///
+/// The PostgreSQL generators up to 0.5.1 rounded a quotient when they split a
+/// large timestamp. Shortly before a multiple of 2^41 ticks (every 25.45 days in
+/// microseconds) or 2^29 ticks, they issued IDs with a wrong timestamp, most of
+/// them dated 2^41 ticks into the future.
+///
+/// # What to check
+///
+/// * **A new database** has nothing to check. Neither has one that only used
+///   microsecond precision without a `ranj_epoch_offset`, or no RanjIds at all.
+/// * **Any other existing database**, that is one with a `ranj_epoch_offset` or
+///   with a precision finer than microseconds, may hold such IDs. The corrected
+///   generators reach those future timestamps later and then **issue the same IDs
+///   a second time**. Follow the [upgrade guide] before you install them.
+///
+/// The value has no effect at run time. It exists so that an upgrade from 0.5
+/// stops here instead of skipping this step without a word.
+///
+/// [upgrade guide]: https://github.com/TarunvirBains/HeeRanjID/blob/main/docs/migrations/misdated-ranjids.md
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EarlierRanjIdsChecked;
+
 /// A source/destination column pair for a per-table autofill trigger.
 ///
 /// `src` is the existing ascending-sort column, `dst` is the descending

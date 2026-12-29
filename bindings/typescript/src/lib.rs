@@ -158,7 +158,8 @@ impl RanjId {
         self.inner.as_uuid().to_string()
     }
 
-    /// The timestamp in microseconds (returned as f64 to avoid overflow).
+    /// The timestamp in microseconds. A JavaScript number is exact up to 2^53, about
+    /// 285 years after the epoch, and rounded beyond that.
     #[napi(getter)]
     pub fn timestamp_micros(&self) -> f64 {
         self.inner.timestamp_micros() as f64

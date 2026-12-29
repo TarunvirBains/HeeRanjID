@@ -27,8 +27,9 @@
 //! Task 13 of the v0.3.0 descending-sort IDs plan.
 
 use heeranjid::postgres_schema::{
-    ColumnPair, IdKind, drop_autofill_trigger_for_table, install_all_desc_support,
-    install_autofill_trigger_for_table, install_schema, seed_default_node,
+    ColumnPair, EarlierRanjIdsChecked, IdKind, drop_autofill_trigger_for_table,
+    install_all_desc_support, install_autofill_trigger_for_table, install_schema,
+    seed_default_node,
 };
 use sqlx::Executor;
 use sqlx::postgres::PgPoolOptions;
@@ -64,7 +65,9 @@ async fn parent_child_fk_migration_end_to_end() {
     let pg_client = dual_connect(&url).await;
 
     // --- Base schema + desc support (idempotent) ---
-    install_schema(&pg_client).await.expect("install_schema");
+    install_schema(&pg_client, EarlierRanjIdsChecked)
+        .await
+        .expect("install_schema");
     // seed_default_node is safe to skip if already seeded; swallow the
     // unique-violation by ignoring errors from a fresh attempt.
     let _ = seed_default_node(&pg_client).await;

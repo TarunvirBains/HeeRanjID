@@ -160,6 +160,9 @@ pub struct RanjIdT {
 /// Decode a RanjId into its component parts.
 /// Returns 0 on success, -1 on error.
 ///
+/// A RanjId can hold a timestamp of more than 64 bits, for example with an epoch
+/// billions of years ago. `timestamp_us` is `UINT64_MAX` then.
+///
 /// # Safety
 ///
 /// `id` must point to a valid `RanjIdT`. Output pointers must be valid or null.
@@ -180,9 +183,7 @@ pub unsafe extern "C" fn ranj_id_decode(
         Ok(rid) => {
             unsafe {
                 if !timestamp_us.is_null() {
-                    // RanjId timestamp can be up to 90 bits, but for practical use
-                    // it fits in u64 for the foreseeable future.
-                    *timestamp_us = rid.timestamp_micros() as u64;
+                    *timestamp_us = rid.timestamp_micros().try_into().unwrap_or(u64::MAX);
                 }
                 if !node_id.is_null() {
                     *node_id = rid.node_id();
@@ -275,6 +276,33 @@ pub unsafe extern "C" fn ranj_id_from_string(s: *const c_char, out: *mut RanjIdT
         Err(e) => {
             set_last_error(e.to_string());
             -1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use heeranjid::RanjPrecision;
+
+    #[test]
+    fn a_timestamp_beyond_64_bits_decodes_to_the_maximum() {
+        let limit = u128::from(u64::MAX);
+        for (timestamp, expected) in [
+            (1, 1),
+            (limit - 1, u64::MAX - 1),
+            (limit, u64::MAX),
+            (limit + 1, u64::MAX),
+            ((1 << 89) - 1, u64::MAX),
+        ] {
+            let id = RanjId::new(timestamp, RanjPrecision::Microseconds, 7, 9).unwrap();
+            let id = RanjIdT {
+                bytes: *id.as_uuid().as_bytes(),
+            };
+            let (mut micros, mut node, mut sequence) = (0, 0, 0);
+            // SAFETY: all pointers are to live local variables.
+            let code = unsafe { ranj_id_decode(&id, &mut micros, &mut node, &mut sequence) };
+            assert_eq!((code, micros, node, sequence), (0, expected, 7, 9));
         }
     }
 }

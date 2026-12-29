@@ -314,7 +314,7 @@ jobs:
 
       - name: Security audit
         run: |
-          pip install --upgrade pip wheel
+          pip install --upgrade pip setuptools wheel
           pip-audit --skip-editable
 
       - name: License check
@@ -342,7 +342,10 @@ jobs:
           DATABASE_URL: postgres://postgres:postgres@postgres:5432/heeranjid
 
       - name: Install Playwright browsers
-        run: playwright install chromium --with-deps
+        run: |
+          # The Node runtime of Playwright needs it, and the image has none.
+          apt-get install -y --no-install-recommends libatomic1
+          playwright install chromium --with-deps
 
       - name: Run Playwright admin E2E tests
         run: |
@@ -496,6 +499,33 @@ jobs:
     needs: rust
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:latest
+        env:
+          POSTGRES_DB: heeranjid
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: HeeRanjID_Test1
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P HeeRanjID_Test1 -C -Q 'SELECT 1'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
         with:
@@ -519,3 +549,5 @@ jobs:
         run: dotnet test bindings/dotnet/tests/HeeRanjID.Tests/
         env:
           LD_LIBRARY_PATH: ${{ github.workspace }}/ffi-artifacts:${{ github.workspace }}/ffi-artifacts/ffi-out
+          HEERANJID_TEST_POSTGRES: "Host=localhost;Username=postgres;Password=postgres"
+          HEERANJID_TEST_MSSQL: "Server=localhost,1433;User Id=sa;Password=HeeRanjID_Test1;TrustServerCertificate=True"

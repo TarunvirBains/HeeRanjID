@@ -82,3 +82,44 @@ export function assertIdKind(value: unknown, modelName: string): asserts value i
     );
   }
 }
+
+/**
+ * Your statement that you checked the RanjIds an existing PostgreSQL database
+ * issued before 0.6.0. Everything that installs the corrected generators asks
+ * for it.
+ *
+ * Up to 0.5, the PostgreSQL generators rounded a quotient when they split a
+ * large timestamp, and issued some RanjIds with a wrong timestamp, most of them
+ * dated into the future. The corrected generators get to those timestamps later
+ * and then **issue the same IDs a second time**.
+ *
+ * - A new database has nothing to check. Neither has one that only used
+ *   microsecond precision without a `ranj_epoch_offset`, no RanjIds, or SQL
+ *   Server.
+ * - For any other existing database, follow the guide first. It has the affected
+ *   settings and the steps:
+ *   https://github.com/TarunvirBains/HeeRanjID/blob/main/docs/migrations/misdated-ranjids.md
+ *
+ * The value changes nothing at run time. It exists so that an upgrade from 0.5
+ * stops here instead of skipping this step without a word.
+ */
+export type EarlierRanjIdsChecked = "earlier-ranjids-checked";
+
+/**
+ * Throws a `TypeError` that points at the upgrade guide unless `value` is
+ * `"earlier-ranjids-checked"`. See {@link EarlierRanjIdsChecked}.
+ */
+export function assertEarlierRanjIdsChecked(
+  value: unknown,
+  caller: string
+): asserts value is EarlierRanjIdsChecked {
+  if (value !== "earlier-ranjids-checked") {
+    throw new TypeError(
+      `${caller} needs the argument "earlier-ranjids-checked" since 0.6.0. ` +
+        `Before 0.6.0, PostgreSQL could issue RanjIds with a wrong timestamp, ` +
+        `and the corrected generators can issue those IDs a second time. ` +
+        `Read this before you upgrade an existing database: ` +
+        `https://github.com/TarunvirBains/HeeRanjID/blob/main/docs/migrations/misdated-ranjids.md`
+    );
+  }
+}

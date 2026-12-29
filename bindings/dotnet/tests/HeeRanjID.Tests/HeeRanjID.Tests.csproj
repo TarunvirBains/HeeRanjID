@@ -10,7 +10,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="8.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.*" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.*" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.*" />
     <PackageReference Include="xunit" Version="2.*" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.*">
       <PrivateAssets>all</PrivateAssets>
@@ -21,11 +23,5 @@
   <ItemGroup>
     <ProjectReference Include="../../src/HeeRanjID/HeeRanjID.csproj" />
     <ProjectReference Include="../../efcore/HeeRanjID.EFCore/HeeRanjID.EFCore.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Include="../../../../sql/**/*.sql"
-             Link="sql/%(RecursiveDir)%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

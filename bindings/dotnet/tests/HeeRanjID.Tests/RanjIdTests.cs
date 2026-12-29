@@ -80,6 +80,28 @@ public class RanjIdTests
     }
 
     [Fact]
+    public void Timestamp_IsExactToTheMicrosecond()
+    {
+        // 2^41 - 1 microseconds, 25 days after the epoch
+        var id = RanjId.Parse("00000000-0000-8fff-8fff-ffff80640000");
+        Assert.Equal((1UL << 41) - 1, id.TimestampMicros);
+        Assert.Equal(((1L << 41) - 1) * 10, (id.Timestamp - DateTimeOffset.UnixEpoch).Ticks);
+
+        // Years after the epoch, where a double of milliseconds has no room left
+        var later = RanjId.Parse("00000000-0e00-8fff-8fff-ffff80640000");
+        Assert.Equal((0xe01UL << 41) - 1, later.TimestampMicros);
+        Assert.Equal(((0xe01L << 41) - 1) * 10, (later.Timestamp - DateTimeOffset.UnixEpoch).Ticks);
+    }
+
+    [Fact]
+    public void Timestamp_TooLargeFor64Bits_IsNotCutOff()
+    {
+        var id = RanjId.Parse("ffffffff-ffff-8fff-8fff-ffff80640000");
+        Assert.Equal(ulong.MaxValue, id.TimestampMicros);
+        Assert.Throws<OverflowException>(() => id.Timestamp);
+    }
+
+    [Fact]
     public void FromGuid_RejectsInvalidVersion()
     {
         // Create a Guid with version 4, not 8

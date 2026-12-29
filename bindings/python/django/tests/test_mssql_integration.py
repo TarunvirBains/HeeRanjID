@@ -454,3 +454,97 @@ class TestConcurrencyMssql:
         assert not errors, f"Threads raised errors: {errors}"
         assert len(results) == 200
         assert len(set(results)) == 200, "Duplicate RanjId detected under concurrency"
+
+
+# ── RanjId: timestamp split ──
+
+
+@pytest.mark.parametrize("script", ["GENERATE_RANJID", "CONFIGURE"])
+def test_ranjid_timestamp_is_split_exactly(cursor, script):
+    """A quotient just below an integer must not become that integer.
+
+    Runs the assignments of the procedures with ticks shortly before multiples of
+    2^41 and 2^29, up to the largest timestamp.
+    """
+    from heeranjid.sql import mssql
+
+    lines = [
+        line.strip()
+        for line in getattr(mssql, script).splitlines()
+        if line.strip().startswith(("SET @ts_high =", "SET @ts_mid ", "SET @ts_low "))
+    ]
+    assert len(lines) == 3, lines
+    batch = """
+        SET NOCOUNT ON;
+        DECLARE @current_tick NUMERIC(38,0) = CAST(? AS NUMERIC(38,0));
+        DECLARE @two NUMERIC(38,0) = 2;
+        DECLARE @pow2_41 NUMERIC(38,0) = POWER(@two, 41);
+        DECLARE @pow2_48 NUMERIC(38,0) = POWER(@two, 48);
+        DECLARE @pow2_29 NUMERIC(38,0) = POWER(@two, 29);
+        DECLARE @pow2_12 NUMERIC(38,0) = POWER(@two, 12);
+        DECLARE @ts_high BIGINT, @ts_mid BIGINT, @ts_low BIGINT;
+        %s
+        SELECT @ts_high, @ts_mid, @ts_low;
+    """ % "\n".join(lines)
+
+    wrong = []
+    for high in [1, 3, 45_000, 90_000, 5 * 10**8, 197_857_390_625, 2**47 + 1, 2**48 - 1]:
+        for middle in [0, 1, 2048]:
+            boundary = high * 2**41 + middle * 2**29
+            for distance in [-109_951_163, -109_951_162, -10_995, -1000, -3, -2, -1, 0, 1]:
+                tick = boundary + distance
+                cursor.execute(batch, str(tick))
+                expected = (tick >> 41, (tick >> 29) % 4096, tick % 2**29)
+                actual = tuple(cursor.fetchone())
+                if actual != expected:
+                    wrong.append((tick, expected, actual))
+    assert wrong == []
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["installed", "configured"])
+@pytest.mark.parametrize("high", [2, 13_643, 197_857_390_625])
+def test_ranjid_has_the_timestamp_of_the_generator_before_a_boundary(cursor, configured, high):
+    """Runs the real procedures in the last second before a multiple of 2^41.
+
+    A quotient that is rounded to six decimals is wrong there. The clock cannot be
+    set, so the epoch offset moves it to that place.
+    """
+    from heeranjid.sql import mssql
+
+    def run(sql):
+        for batch in sql.split("\nGO"):
+            if batch.strip():
+                cursor.execute(batch)
+
+    boundary = high * 2**41
+    try:
+        for _ in range(10):
+            cursor.execute(
+                """
+                UPDATE heer_config SET [precision] = 'us', ranj_epoch_offset =
+                    CAST(? AS NUMERIC(38,0)) - DATEDIFF_BIG(MICROSECOND, epoch, SYSUTCDATETIME());
+                UPDATE heer_ranj_node_state SET last_id_time = 0, last_sequence = 0;
+                """,
+                str(boundary - 900_000),
+            )
+            if configured:
+                cursor.execute("EXEC heer_configure")
+            else:
+                run(mssql.GENERATE_RANJID)
+            cursor.execute("EXEC generate_ranjid @in_node_id = 1")
+            issued = RanjId.from_str(str(uuid.UUID(bytes=bytes(cursor.fetchone()[0]))))
+            cursor.execute("SELECT last_id_time FROM heer_ranj_node_state WHERE node_id = 1")
+            tick = int(cursor.fetchone()[0])
+            assert issued.timestamp == tick
+            if boundary - 1_000_000 < tick < boundary:
+                break
+        else:
+            pytest.fail("never generated an ID in the last second before the boundary")
+    finally:
+        cursor.execute(
+            """
+            UPDATE heer_config SET ranj_epoch_offset = 0;
+            UPDATE heer_ranj_node_state SET last_id_time = 0, last_sequence = 0;
+            """
+        )
+        cursor.execute("EXEC heer_configure")

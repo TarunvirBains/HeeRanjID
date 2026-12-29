@@ -46,11 +46,11 @@ def pg_conn():
 
     # Install schema and functions
     from heeranjid.sql import postgres
-    for sql in [postgres.SCHEMA, postgres.SESSION, postgres.GENERATE_HEERID, postgres.GENERATE_RANJID, postgres.SEED]:
+    for sql in [postgres.SCHEMA, postgres.SESSION, postgres.GENERATE_HEERID, postgres.generate_ranjid_sql(earlier_ranjids_checked=True), postgres.SEED]:
         cur.execute(sql)
 
     # Install heer_configure() and set epoch
-    cur.execute(postgres.CONFIGURE)
+    cur.execute(postgres.configure_sql(earlier_ranjids_checked=True))
     cur.execute("""
         INSERT INTO heer_config (id, epoch, precision) VALUES (1, '2026-01-01T00:00:00', 'us')
         ON CONFLICT (id) DO UPDATE SET epoch = EXCLUDED.epoch, precision = EXCLUDED.precision

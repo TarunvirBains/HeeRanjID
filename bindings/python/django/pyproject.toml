@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "heeranjid-django"
-version = "0.5.0"
+version = "0.6.0"
 description = "Django ORM integration for HeeRanjID: Snowflake-style 64-bit and UUIDv8 128-bit distributed primary keys for Postgres and MSSQL."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,8 +14,8 @@ authors = [
 ]
 keywords = ["django", "snowflake", "uuid", "id-generator", "postgres", "mssql"]
 dependencies = [
-    "heeranjid",
-    "django>=4.2",
+    "heeranjid>=0.6.0",
+    "django>=5.0",
 ]
 classifiers = [
     "License :: OSI Approved :: MIT License",
@@ -27,7 +27,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Framework :: Django",
-    "Framework :: Django :: 4.2",
+    "Framework :: Django :: 5.0",
     "Framework :: Django :: 5.2",
 ]
 

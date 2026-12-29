@@ -2,29 +2,42 @@
 
 from django.db import migrations
 
+from heeranjid_django.earlier_ranjids import require_earlier_ranjids_checked
 
-def _get_sql_module(schema_editor):
-    """Return the SQL constants module for the current database backend."""
-    vendor = schema_editor.connection.vendor
-    if vendor == "microsoft":
+
+def _get_sql_parts(schema_editor):
+    """Return the SQL scripts for the current database backend, in order."""
+    if schema_editor.connection.vendor == "microsoft":
         from heeranjid.sql import mssql
 
-        return mssql
+        return [
+            mssql.SCHEMA,
+            mssql.SESSION,
+            mssql.GENERATE_HEERID,
+            mssql.GENERATE_RANJID,
+            mssql.CONFIGURE,
+            mssql.SEED,
+        ]
     from heeranjid.sql import postgres
 
-    return postgres
+    return [
+        postgres.SCHEMA,
+        postgres.SESSION,
+        postgres.GENERATE_HEERID,
+        # forwards() checks this first.
+        postgres.generate_ranjid_sql(earlier_ranjids_checked=True),
+        postgres.configure_sql(earlier_ranjids_checked=True),
+        postgres.SEED,
+    ]
 
 
 def forwards(apps, schema_editor):
-    sql = _get_sql_module(schema_editor)
-    sql_parts = [
-        sql.SCHEMA,
-        sql.SESSION,
-        sql.GENERATE_HEERID,
-        sql.GENERATE_RANJID,
-        sql.CONFIGURE,
-        sql.SEED,
-    ]
+    if schema_editor.connection.vendor == "postgresql":
+        # Another installation may have created the generators already.
+        with schema_editor.connection.cursor() as cursor:
+            require_earlier_ranjids_checked(cursor)
+
+    sql_parts = _get_sql_parts(schema_editor)
 
     backend = "mssql" if schema_editor.connection.vendor == "microsoft" else "postgres"
     for part in sql_parts:

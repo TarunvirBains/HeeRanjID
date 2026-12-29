@@ -51,8 +51,8 @@
 //!    catalog changes issue before `tx.commit()`.
 
 use heeranjid::postgres_schema::{
-    ColumnPair, IdKind, install_all_desc_support, install_autofill_trigger_for_table,
-    install_schema, seed_default_node,
+    ColumnPair, EarlierRanjIdsChecked, IdKind, install_all_desc_support,
+    install_autofill_trigger_for_table, install_schema, seed_default_node,
 };
 use sqlx::postgres::PgPoolOptions;
 
@@ -86,7 +86,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     // --- Install base schema + desc support (idempotent) ---
-    install_schema(&pg_client).await?;
+    install_schema(&pg_client, EarlierRanjIdsChecked).await?;
     // `seed_default_node` fails if node_id = 1 already exists; ignore
     // that so the example is re-runnable against a shared DB.
     let _ = seed_default_node(&pg_client).await;

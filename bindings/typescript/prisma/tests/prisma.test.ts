@@ -47,7 +47,7 @@ describe("Prisma extension", () => {
       const installFn = ext.client.$heeranjid.install.bind({
         $parent: mockClient,
       });
-      const result = installFn("postgres");
+      const result = installFn("earlier-ranjids-checked", "postgres");
       expect(result).toBeInstanceOf(Promise);
       // Consume the promise to avoid unhandled rejection noise
       return result;
@@ -93,7 +93,7 @@ describe("Prisma extension", () => {
       // even though the extension-level backend was valid: install()
       // is an explicit user-facing entry point and a JS caller could
       // pass the Prisma provider name directly.
-      await expect(install("sqlserver")).rejects.toThrow(TypeError);
+      await expect(install("earlier-ranjids-checked", "sqlserver")).rejects.toThrow(TypeError);
     });
   });
 
@@ -316,14 +316,14 @@ describe("Prisma extension", () => {
       ]);
     });
 
-    it("install() defaults to the extension-level backend (mssql) when called with no argument", async () => {
+    it("install() defaults to the extension-level backend (mssql) when no backend is given", async () => {
       const ext = heeranjidExtension({ backend: "mssql" });
       const { mockClient, executeCalls } = makeMockClient();
       const install = ext.client.$heeranjid.install.bind({
         $parent: mockClient,
       });
 
-      await install();
+      await install("earlier-ranjids-checked");
 
       // Final call must be EXEC heer_configure (MSSQL), not SELECT heer_configure().
       const last = executeCalls[executeCalls.length - 1];
@@ -350,17 +350,28 @@ describe("Prisma extension", () => {
     });
 
     it("install('postgres') override on an mssql-configured extension issues SELECT heer_configure()", async () => {
-      // Backward-compat guarantee: install()'s explicit-arg form still wins.
+      // An explicit backend wins over the one of the extension.
       const ext = heeranjidExtension({ backend: "mssql" });
       const { mockClient, executeCalls } = makeMockClient();
       const install = ext.client.$heeranjid.install.bind({
         $parent: mockClient,
       });
 
-      await install("postgres");
+      await install("earlier-ranjids-checked", "postgres");
 
       const last = executeCalls[executeCalls.length - 1];
       expect(last.sql).toBe("SELECT heer_configure()");
+      // Prisma accepts one statement for each call.
+      expect(executeCalls).toHaveLength(3);
+      for (const [call, script] of [
+        [executeCalls[0], getInstallSQL("postgres", "earlier-ranjids-checked")],
+        [executeCalls[1], getSeedSQL("postgres")],
+      ] as const) {
+        expect(script).not.toContain("$heeranjid_");
+        expect(call.sql).toBe(
+          `DO $heeranjid_do$ BEGIN EXECUTE $heeranjid_script$\n${script}\n$heeranjid_script$; END $heeranjid_do$`
+        );
+      }
     });
   });
 
@@ -446,7 +457,7 @@ describe("Prisma extension", () => {
 
   describe("SQL setup helpers", () => {
     it("getInstallSQL('postgres') returns non-empty SQL containing schema and functions", () => {
-      const sql = getInstallSQL("postgres");
+      const sql = getInstallSQL("postgres", "earlier-ranjids-checked");
       expect(sql.length).toBeGreaterThan(0);
       expect(sql).toContain("CREATE TABLE IF NOT EXISTS heer_nodes");
       expect(sql).toContain("set_heer_node_id");
@@ -455,7 +466,7 @@ describe("Prisma extension", () => {
     });
 
     it("getInstallSQL('postgres') includes configure function SQL", () => {
-      const sql = getInstallSQL("postgres");
+      const sql = getInstallSQL("postgres", "earlier-ranjids-checked");
       expect(sql).toContain("heer_configure");
     });
 
@@ -467,13 +478,13 @@ describe("Prisma extension", () => {
     });
 
     it("getConfigureSQL returns non-empty SQL for postgres", () => {
-      const sql = getConfigureSQL("postgres");
+      const sql = getConfigureSQL("postgres", "earlier-ranjids-checked");
       expect(sql.length).toBeGreaterThan(0);
       expect(sql).toContain("heer_configure");
     });
 
     it("getConfigureSQL returns non-empty SQL for mssql", () => {
-      const sql = getConfigureSQL("mssql");
+      const sql = getConfigureSQL("mssql", "earlier-ranjids-checked");
       expect(sql.length).toBeGreaterThan(0);
       expect(sql).toContain("heer_configure");
     });
@@ -540,23 +551,42 @@ describe("Prisma extension", () => {
     it("getInstallSQL rejects an invalid backend literal at runtime", () => {
       expect(() =>
         // @ts-expect-error invalid backend literal — runtime check
-        getInstallSQL("sqlserver")
+        getInstallSQL("sqlserver", "earlier-ranjids-checked")
       ).toThrow(TypeError);
       expect(() =>
         // @ts-expect-error invalid backend literal — runtime check
-        getInstallSQL("sqlserver")
+        getInstallSQL("sqlserver", "earlier-ranjids-checked")
       ).toThrow(/getInstallSQL: backend must be "postgres" or "mssql".*got "sqlserver"/);
     });
 
     it("getConfigureSQL rejects an invalid backend literal at runtime", () => {
       expect(() =>
         // @ts-expect-error invalid backend literal — runtime check
-        getConfigureSQL("postgresql")
+        getConfigureSQL("postgresql", "earlier-ranjids-checked")
       ).toThrow(TypeError);
       expect(() =>
         // @ts-expect-error invalid backend literal — runtime check
-        getConfigureSQL("postgresql")
+        getConfigureSQL("postgresql", "earlier-ranjids-checked")
       ).toThrow(/getConfigureSQL: backend must be "postgres" or "mssql".*got "postgresql"/);
+    });
+
+    // A call written for 0.5 must fail, in tsc and at runtime, and say why.
+    it("getInstallSQL, getConfigureSQL and install() stop a 0.5 call and point at the guide", async () => {
+      const guide = /earlier-ranjids-checked.*docs\/migrations\/misdated-ranjids\.md/;
+      // @ts-expect-error the second argument is required
+      expect(() => getInstallSQL("postgres")).toThrow(guide);
+      // @ts-expect-error the second argument is required
+      expect(() => getConfigureSQL("postgres")).toThrow(guide);
+
+      let executed = 0;
+      const install = heeranjidExtension().client.$heeranjid.install.bind({
+        $parent: { $executeRawUnsafe: async () => { executed += 1; } },
+      });
+      // @ts-expect-error the first argument is required
+      await expect(install()).rejects.toThrow(guide);
+      // @ts-expect-error the backend is the second argument now
+      await expect(install("postgres")).rejects.toThrow(guide);
+      expect(executed).toBe(0);
     });
 
     it("getSeedSQL rejects an invalid backend literal at runtime", () => {

@@ -1,6 +1,6 @@
 {
   "name": "heeranjid",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Snowflake-style distributed ID generator for Postgres and MSSQL: HeerId (64-bit bigint) and RanjId (128-bit UUIDv8)",
   "main": "index.js",
   "types": "index.d.ts",

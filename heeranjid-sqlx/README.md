@@ -11,10 +11,11 @@ This crate exposes:
 - helpers for generating `HeerId` and `RanjId` values from PostgreSQL
 
 ```rust
-use heeranjid_sqlx::install_schema;
+use heeranjid_sqlx::{EarlierRanjIdsChecked, install_schema};
 
 # async fn demo(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
-install_schema(pool).await?;
+// A new database has no earlier RanjIds. See the type for existing ones.
+install_schema(pool, EarlierRanjIdsChecked).await?;
 # Ok(())
 # }
 ```

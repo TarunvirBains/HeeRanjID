@@ -18,7 +18,7 @@ use tokio_postgres::GenericClient;
 
 use crate::schema_shared::{self, SharedSchemaError};
 
-pub use crate::schema_shared::{ColumnPair, IdKind};
+pub use crate::schema_shared::{ColumnPair, EarlierRanjIdsChecked, IdKind};
 
 /// Error returned by the per-table autofill trigger helpers (Task 11 of
 /// the v0.3.0 descending-sort rollout).
@@ -85,22 +85,36 @@ pub const SESSION_SQL: &str = include_str!("../sql/functions/session.sql");
 /// `generate_id()` / HeerId generation function.
 pub const GENERATE_HEERID_SQL: &str = include_str!("../sql/functions/generate_heerid.sql");
 
-/// `generate_ranj_id()` / RanjId generation function.
-pub const GENERATE_RANJID_SQL: &str = include_str!("../sql/functions/generate_ranjid.sql");
+/// SQL of the `generate_ranjid()` / `generate_ranjids()` functions.
+///
+/// Replaces the constant `GENERATE_RANJID_SQL` of 0.5. Before you run this on an
+/// existing database, read [`EarlierRanjIdsChecked`].
+pub const fn generate_ranjid_sql(_: EarlierRanjIdsChecked) -> &'static str {
+    include_str!("../sql/functions/generate_ranjid.sql")
+}
 
 /// Complete install blob — schema + all function definitions, in
-/// dependency order. Equivalent to executing `SCHEMA_SQL`,
-/// `SESSION_SQL`, `GENERATE_HEERID_SQL`, and `GENERATE_RANJID_SQL` in
+/// dependency order. Equivalent to executing [`SCHEMA_SQL`],
+/// [`SESSION_SQL`], [`GENERATE_HEERID_SQL`], and [`generate_ranjid_sql`] in
 /// sequence.
-pub const INSTALL_SQL: &str = concat!(
-    include_str!("../sql/schema.sql"),
-    "\n",
-    include_str!("../sql/functions/session.sql"),
-    "\n",
-    include_str!("../sql/functions/generate_heerid.sql"),
-    "\n",
-    include_str!("../sql/functions/generate_ranjid.sql"),
-);
+///
+/// Replaces the constant `INSTALL_SQL` of 0.5. Before you run this on an
+/// existing database, read [`EarlierRanjIdsChecked`].
+///
+/// A database that uses `heer_configure()` also needs [`configure_sql`],
+/// followed by a call of `heer_configure()`. Otherwise its old `heer_configure()`
+/// puts the old generators back the next time it runs.
+pub const fn install_sql(_: EarlierRanjIdsChecked) -> &'static str {
+    concat!(
+        include_str!("../sql/schema.sql"),
+        "\n",
+        include_str!("../sql/functions/session.sql"),
+        "\n",
+        include_str!("../sql/functions/generate_heerid.sql"),
+        "\n",
+        include_str!("../sql/functions/generate_ranjid.sql"),
+    )
+}
 
 /// `heer_configure()` stored procedure — reads `heer_config`, validates
 /// the epoch/precision settings, regenerates `generate_ids` and
@@ -110,7 +124,13 @@ pub const INSTALL_SQL: &str = concat!(
 /// does **NOT** reset existing node state. Pass `heer_configure(true)`
 /// explicitly when changing epoch or precision to invalidate stored
 /// timestamps.
-pub const CONFIGURE_SQL: &str = include_str!("../sql/functions/configure.sql");
+///
+/// Replaces the constant `CONFIGURE_SQL` of 0.5. `heer_configure()` installs the
+/// RanjId generators, so before you run this on an existing database, read
+/// [`EarlierRanjIdsChecked`].
+pub const fn configure_sql(_: EarlierRanjIdsChecked) -> &'static str {
+    include_str!("../sql/functions/configure.sql")
+}
 
 /// Seed SQL — inserts the default node row (node_id = 1).
 pub const SEED_SQL: &str = include_str!("../sql/seed.sql");
@@ -130,18 +150,24 @@ pub const BULK_BACKFILL_SQL: &str = include_str!("../sql/functions/bulk_backfill
 
 /// Install the HeeRanjID schema + functions on the target database.
 ///
-/// Runs [`INSTALL_SQL`] via `client.batch_execute`. Idempotent in the
+/// Runs [`install_sql`] via `client.batch_execute`. Idempotent in the
 /// sense that all DDL uses `CREATE OR REPLACE` / `CREATE ... IF NOT
 /// EXISTS`, so re-running against an already-installed database is a
 /// no-op.
-pub async fn install_schema<C>(client: &C) -> Result<(), tokio_postgres::Error>
+///
+/// Upgrading a database from before 0.6.0 replaces its RanjId generators: read
+/// [`EarlierRanjIdsChecked`] first.
+pub async fn install_schema<C>(
+    client: &C,
+    earlier_ranjids: EarlierRanjIdsChecked,
+) -> Result<(), tokio_postgres::Error>
 where
     C: GenericClient + ?Sized,
 {
-    client.batch_execute(INSTALL_SQL).await
+    client.batch_execute(install_sql(earlier_ranjids)).await
 }
 
-/// Runs [`CONFIGURE_SQL`] (`heer_configure()`) via `client.batch_execute`.
+/// Runs [`configure_sql`] (`heer_configure()`) via `client.batch_execute`.
 ///
 /// Call this after seeding `heer_config` to activate the configured ID
 /// generation path. `heer_configure()` reads the `heer_config` row,
@@ -153,11 +179,17 @@ where
 /// does **NOT** reset existing node state. Pass `heer_configure(true)`
 /// explicitly when changing epoch or precision to invalidate stored
 /// timestamps.
-pub async fn install_configure<C>(client: &C) -> Result<(), tokio_postgres::Error>
+///
+/// Upgrading a database from before 0.6.0 replaces its RanjId generators: read
+/// [`EarlierRanjIdsChecked`] first.
+pub async fn install_configure<C>(
+    client: &C,
+    earlier_ranjids: EarlierRanjIdsChecked,
+) -> Result<(), tokio_postgres::Error>
 where
     C: GenericClient + ?Sized,
 {
-    client.batch_execute(CONFIGURE_SQL).await
+    client.batch_execute(configure_sql(earlier_ranjids)).await
 }
 
 /// Seed the default node row (node_id = 1).
